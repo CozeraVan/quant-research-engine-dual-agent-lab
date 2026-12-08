@@ -145,6 +145,18 @@ def test_cli_waits_for_started_sample(monkeypatch):
     assert calls == ["job-live"]
 
 
+def test_derived_stoch_j_existing_column_is_fulfilled():
+    entries = [entry(indicator="stochastic", period=None, params={}, expected_column="stoch_j_9_3_3")]
+    result = worker.process_once(
+        entries,
+        get_job=lambda _: None,
+        start_job=lambda **kwargs: (_ for _ in ()).throw(AssertionError("must not start")),
+        confirm_job=lambda _: None,
+        column_lookup=lambda _: {"stoch_j_9_3_3"},
+    )
+    assert entries[0]["status"] == "fulfilled"
+
+
 def test_derived_stoch_j_requires_manual():
     entries = [entry(indicator="stochastic", period=None, params={}, expected_column="stoch_j_9_3_3")]
     result = worker.process_once(

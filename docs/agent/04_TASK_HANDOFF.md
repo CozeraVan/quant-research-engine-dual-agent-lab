@@ -1,10 +1,10 @@
 # Task Handoff
 
-## 2026-12-09 stoch_j派生因子（全量回填中）
+## 2026-12-09 stoch_j派生因子（DONE）
 
-- 新增独立STOCHJFactor与9/3/3配置，仅输出J=3K−2D；单测、validate、plan及单股全历史sample通过。
-- 修复`--sample-codes`未限制执行范围的bug；首次意外全市场启动已立即停止，保留部分新列审计，无DELETE。
-- 官方全量单列回填后台执行中，完成后再做全量勾稽和队列验收，未commit/push。
+- 新增独立STOCHJFactor与9/3/3配置，仅输出J=3K−2D；修复sample-codes执行范围与短历史None，15项worker测试及3项因子/管理测试通过。
+- 全量14,957,075个非空值、5865只有效股票，首日2009-01-21、末日2026-12-08；另4只短历史无有效值为预期，合计5869只处理完成。
+- 缺因子队列13/13 fulfilled，已部署。证据`.tmp/stoch-j-full-audit-20261209.json`；新增修复未commit/push。
 
 ## 2026-12-08 ema_250两股全历史影子修复（DONE，生产未切换）
 

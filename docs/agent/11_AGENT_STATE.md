@@ -19,9 +19,9 @@ This file is the source of truth for single-agent workflow recovery.
 > 32 项远期/挂起任务（来自 §7、§8 N1–N4、§11.4/§11.7 与 19/20/21/22 专项文档）。
 > 只报 A–E 会让用户误以为「挂起任务又不见了」——已因此被质疑多次，禁止再犯。
 
-### 2026-12-09 stoch_j派生因子（全量回填中）
+### 2026-12-09 stoch_j派生因子（DONE）
 
-- 独立J因子与sample-codes执行范围修复，2项测试和单股sample通过；全量后台运行，日志`.tmp/stoch-j-full-backfill-20261209.log`。未commit/push。
+- 全量14,957,075非空/5865股，4只短历史无值预期；队列13/13 fulfilled。短历史None与队列recheck已测试并部署，证据`.tmp/stoch-j-full-audit-20261209.json`。新增修复未commit/push。
 
 ### 2026-12-08 ema_250两股全历史影子修复（DONE，生产未切换）
 

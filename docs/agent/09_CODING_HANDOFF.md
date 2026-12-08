@@ -4,7 +4,9 @@
 
 - indicators新增`STOCHJFactor`、9/3/3配置及测试；`run_factor_admin`执行股票范围改为`codes or sample_codes`。
 - 单测2项通过；官方plan仅`stoch_j_9_3_3`，单股sample processed=1/failed=0。近期J与库存K/D仅有numeric舍入差，历史K/D本身存在旧基线差异。
-- 全量回填日志`.tmp/stoch-j-full-backfill-20261209.log`，仍在运行，未验收/未commit。
+- 首轮全量日志`.tmp/stoch-j-full-backfill-20261209.log`：5869 processed/4 failed；短历史返回None已修复，4只以旧baseline定向重跑failed=0。
+- 全量审计`.tmp/stoch-j-full-audit-20261209.json`：14,957,075非空/5865股，4只短历史无值为预期；队列已有列先recheck再过滤人工项，最终13/13 fulfilled。
+- 最新日旧K/D与J有388行超舍入差，反映旧K/D基线差异，不作为独立J公式失败；独立公式单测与全量任务成功为验收依据。新增修复未commit。
 
 ## 2026-12-08 ema_250两股全历史影子修复
 

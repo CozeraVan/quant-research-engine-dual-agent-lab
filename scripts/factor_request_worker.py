@@ -102,6 +102,7 @@ def process_once(
             return {"action": "failed", "job_id": job_id, "error": active["error"]}
         return {"action": "running", "job_id": job_id, "status": status}
 
+    counts = recheck_fulfillment(entries, column_lookup, checked_at=_now_iso())
     candidates = [item for item in entries if item.get("status") == "pending"]
     pending = next(
         (
@@ -114,6 +115,8 @@ def process_once(
     if pending is None:
         if candidates:
             return {"action": "manual_required", "reason": "多参数/默认参数须走现有factor-admin链"}
+        if counts.get("newly_fulfilled"):
+            return {"action": "fulfilled", **counts}
         return {"action": "idle"}
     normalized = normalize_request(pending)
     if normalized.get("period") is None and normalized.get("params") == {}:

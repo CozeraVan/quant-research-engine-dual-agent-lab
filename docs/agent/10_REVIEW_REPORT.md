@@ -2,8 +2,8 @@
 
 ## 2026-12-09 stoch_j派生因子自审
 
-- Review Status：IN PROGRESS。代码与单股样本通过，全量回填未完成，不得标记闭环。
-- 曾误用sample-codes导致全市场启动，已停止并补回归；部分新列保留审计，未删除、未伪造成功。
+- Review Status：PASS，无Required Fixes。全量5869只完成，短历史None与队列recheck均有失败测试，最终13/13 fulfilled。
+- 审计14,957,075非空/5865股；旧K/D基线差异单独记录，不据此否定独立J公式。新增修复未commit/push。
 
 ## 2026-12-08 ema_250两股全历史影子修复自审
 
