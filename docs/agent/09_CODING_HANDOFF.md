@@ -1,5 +1,10 @@
 # Coding Handoff
 
+## 2026-12-08 经典策略滚动调度时序
+
+- `qre-showcase-roller.timer` OnCalendar改`Mon..Fri 18:35:00`，service注释同步；本机已install+daemon-reload，ECS已同步。
+- systemd verify通过；重载触发全118滚动，进程80568/80580运行中。回滚`/tmp/qre-deploy-20261208T083352Z.bak`，未commit/push。
+
 ## 2026-12-08 公开回测Dataset结构化数据
 
 - `_result_seo(row, job_id)`新增Schema.org Dataset字典，job模板以`tojson`输出；日期改summary优先。

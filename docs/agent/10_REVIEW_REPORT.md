@@ -1,5 +1,10 @@
 # Review Report
 
+## 2026-12-08 经典策略滚动调度时序自审
+
+- Review Status：PASS，无Required Fixes。仅调整触发时间，滚动算法与权限不变；18:35覆盖panel实际完成时间。
+- systemd verify通过，timer/service与ECS同步；重载触发一次全118滚动，未伪称已完成，当前运行中。回滚`/tmp/qre-deploy-20261208T083352Z.bak`，未commit/push。
+
 ## 2026-12-08 公开回测Dataset结构化数据自审
 
 - Review Status：PASS，无Required Fixes。JSON-LD仅由showcase白名单驱动，无私有数据或第二套权限路径；下载复用现有URL。

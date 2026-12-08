@@ -1,3 +1,5 @@
+2026-12-08 经典策略滚动调度改至工作日18:35：panel实际通常18:25完成，原18:10可能读到未齐因子。新timer/service已安装并systemd verify；daemon-reload触发一次全118生产滚动，当前运行中，既有4策略数据正常。回滚`/tmp/qre-deploy-20261208T083352Z.bak`，本地备份`/tmp/qre-showcase-schedule-pre-20261208/`，未commit/push。
+
 2026-12-08 公开结果SEO结构化数据已部署：showcase输出Dataset JSON-LD和JSON/CSV下载，实际区间与summary一致，私有页不输出。41 passed/14 skipped，公网399/279解析通过、370无JSON-LD。回滚`/tmp/qre-deploy-20261208T082944Z.bak`，未commit/push。
 
 2026-12-08 本轮功能包已全部提交并推送：QRE `ce93c52`/`00109b0`/`af307cb`/`9512691`/`946d4ff`，indicators GitHub `c963d5c`。游戏快照、运行日志、ema_sma_priority与配置备份未混入。此前“未commit/push”为历史流水，以本基线为准。

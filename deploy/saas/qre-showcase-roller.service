@@ -23,8 +23,8 @@
 Description=QRE showcase daily incremental roller (push daily returns to ECS)
 After=network-online.target postgresql.service
 Wants=network-online.target
-# 日线/因子日更完成之后滚动：分钟线 17:20、panel-factors-daily 17:45（timer
-# 排 18:10 兜底顺序；OnCalendar 无严格先后，故此处仅文档化依赖）
+# 日线/因子日更完成之后滚动：panel-factors-daily 17:45启动，实际通常18:25
+# 完成，timer排18:35预留缓冲；After仅文档化依赖，不代替时间窗口。
 After=panel-factors-daily.service
 
 [Service]

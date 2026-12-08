@@ -1,5 +1,10 @@
 # Task Handoff
 
+## 2026-12-08 经典策略滚动调度时序（已部署）
+
+- 原18:10早于panel实际完成约18:25，改工作日18:35，避免读取未齐因子；service/timer已安装并verify，ECS回滚`/tmp/qre-deploy-20261208T083352Z.bak`，本地备份`/tmp/qre-showcase-schedule-pre-20261208/`。
+- daemon-reload即时触发一次全118生产滚动，当前进程正常运行；已有CF-001/003/044/399跟踪数据不变。未commit/push。
+
 ## 2026-12-08 公开回测Dataset结构化数据（已部署，待人工验收）
 
 - 公开结果新增Schema.org Dataset JSON-LD，含真实区间、核心指标及JSON/CSV下载；私有结果不输出。
