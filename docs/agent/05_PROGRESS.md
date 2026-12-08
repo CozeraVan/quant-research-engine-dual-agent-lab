@@ -1,3 +1,5 @@
+2026-12-08 本轮功能包已全部提交并推送：QRE `ce93c52`/`00109b0`/`af307cb`/`9512691`/`946d4ff`，indicators GitHub `c963d5c`。游戏快照、运行日志、ema_sma_priority与配置备份未混入。此前“未commit/push”为历史流水，以本基线为准。
+
 2026-12-08 小批量经典策略生产滚动完成：CF-001/003/044各21行、CF-399 6行均upsert成功，公网data_until=11-30。CF-001/003初次因子股301458冻结日行情后续缺失失败，新增从下一有效bar续跑，21 passed/1 skipped后重试成功。回滚`/tmp/qre-deploy-20261208T081707Z.bak`，未commit/push。
 
 2026-12-08 保存股票池自动日更已接线：panel因子全流程成功后由ExecStartPost调用worker-token refresh-all；3项测试/dry-run/systemd verify通过，真实接口0池0任务。本机drop-in生效，ECS回滚`/tmp/qre-deploy-20261208T081249Z.bak`，未commit/push。

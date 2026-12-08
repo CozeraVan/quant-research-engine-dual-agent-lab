@@ -1,5 +1,10 @@
 # Task Handoff
 
+## 2026-12-08 本轮功能包提交基线
+
+- QRE push完成：`ce93c52`、`00109b0`、`af307cb`、`9512691`、`946d4ff`；indicators GitHub push完成：`c963d5c`。
+- 游戏快照、运行日志、`scripts/ema_sma_priority.py`和indicators配置备份继续保留未提交。此前条目中的“未commit/push”为当时流水，以本基线为准。
+
 ## 2026-12-08 小批量经典策略生产滚动（DONE）
 
 - CF-001/003/044各21行及CF-399 6行均已生产upsert，公网data_until=11-30，tracking与收益延伸正常。

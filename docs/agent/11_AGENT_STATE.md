@@ -19,6 +19,12 @@ This file is the source of truth for single-agent workflow recovery.
 > 32 项远期/挂起任务（来自 §7、§8 N1–N4、§11.4/§11.7 与 19/20/21/22 专项文档）。
 > 只报 A–E 会让用户误以为「挂起任务又不见了」——已因此被质疑多次，禁止再犯。
 
+### 2026-12-08 本轮功能包提交基线（DONE）
+
+- QRE已提交并push：`ce93c52`因子目录、`00109b0`缠伦/结果写入、`af307cb`CF区间与滚动器、`9512691`股票池日更、`946d4ff`视频数据包。
+- indicators已提交并push GitHub：`c963d5c` MACD(3,10,16)。origin(gitee) 404后改推既有github/main，未修改remote配置。
+- 仍保留未提交运行文件：游戏快照、macd-legacy-scan.log、`scripts/ema_sma_priority.py`及indicators配置备份；均非本轮功能包。
+
 ### 2026-12-08 小批量经典策略生产滚动（DONE）
 
 - CF-001/003/044各21行、CF-399 6行均成功；缺冻结日行情时从下一有效bar续跑，21 passed/1 skipped。公网data_until=11-30，回滚`/tmp/qre-deploy-20261208T081707Z.bak`，未commit/push。
