@@ -1,3 +1,7 @@
+2026-12-09 stoch_j独立派生因子已进入全量回填：单测/validate/plan/单股sample通过，修复sample-codes执行范围漏洞。首次意外全市场已停止并保留审计；订单异常恢复、对账和9090计数经代码与49号文档复核已具备，无重复开发，真实商户验收仍挂起。
+
+2026-12-08 ema_250两股全历史影子重算完成：000001.SZ/600519.SH共8621行写入独立shadow/audit表，独立SMA播种递推与pandas_ta误差0；生产未切换。旧基线差异持续至最新日，后续只能经备份、审计、人工换名扩大，不直接UPDATE或全库重算。
+
 2026-12-08 缺因子闭环扩展默认参数完成：空params进入官方sample，MACD默认别名直接验收；修复oneshot等待daemon任务的生命周期缺陷。真实队列12 fulfilled、1个`stoch_j`派生列failed人工项、0 active，无全量回填；112项相关回归通过，未commit/push。
 
 2026-12-08 缺因子闭环扩展至多参数：factor_admin支持嵌套params，worker支持MACD参数/别名规范化、已存在列直接验收并跳过sample后的重复全量。10项状态测试通过；真实队列10项已满足，3项保留人工，未执行全量回填。回滚`/tmp/qre-deploy-20261208T143939Z.bak`与`/tmp/qre-deploy-20261208T144237Z.bak`，未commit/push。

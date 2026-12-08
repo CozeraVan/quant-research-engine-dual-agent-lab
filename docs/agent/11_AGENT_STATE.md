@@ -19,6 +19,14 @@ This file is the source of truth for single-agent workflow recovery.
 > 32 项远期/挂起任务（来自 §7、§8 N1–N4、§11.4/§11.7 与 19/20/21/22 专项文档）。
 > 只报 A–E 会让用户误以为「挂起任务又不见了」——已因此被质疑多次，禁止再犯。
 
+### 2026-12-09 stoch_j派生因子（全量回填中）
+
+- 独立J因子与sample-codes执行范围修复，2项测试和单股sample通过；全量后台运行，日志`.tmp/stoch-j-full-backfill-20261209.log`。未commit/push。
+
+### 2026-12-08 ema_250两股全历史影子修复（DONE，生产未切换）
+
+- 两股8621行shadow/audit落库，独立公式与pandas_ta误差0；生产未改。证据`.tmp/ema250-two-symbol-shadow-20261208.json`和独立公式检查JSON。扩大须影子换名，不直接全库重算。
+
 ### 2026-12-08 默认参数缺因子闭环（已部署）
 
 - 空params、MACD默认别名与oneshot生命周期已修；112 passed。真实12 fulfilled，stoch_j派生列1项failed人工、0 active，无全量回填。回滚`/tmp/qre-deploy-20261208T153446Z.bak`，未commit/push。

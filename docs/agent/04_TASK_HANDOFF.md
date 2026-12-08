@@ -1,5 +1,17 @@
 # Task Handoff
 
+## 2026-12-09 stoch_j派生因子（全量回填中）
+
+- 新增独立STOCHJFactor与9/3/3配置，仅输出J=3K−2D；单测、validate、plan及单股全历史sample通过。
+- 修复`--sample-codes`未限制执行范围的bug；首次意外全市场启动已立即停止，保留部分新列审计，无DELETE。
+- 官方全量单列回填后台执行中，完成后再做全量勾稽和队列验收，未commit/push。
+
+## 2026-12-08 ema_250两股全历史影子修复（DONE，生产未切换）
+
+- 000001.SZ/600519.SH按raw close×adj_factor全历史重算，独立250日SMA播种+alpha=2/251、adjust=False递推与pandas_ta逐值差0。
+- 影子`factors.ema250_repair_shadow_20261208`含4273/4348行，审计表同步落库；生产`stock_daily_overlap_close`未改。
+- 证据`.tmp/ema250-two-symbol-shadow-20261208.json`与`.tmp/ema250-independent-formula-check-20261208.json`。旧基线差异延伸到最新日，扩大前须按影子换名流程评估，不直接全库重算。
+
 ## 2026-12-08 默认参数缺因子闭环（已部署，1项派生列人工）
 
 - 空params默认因子进入官方链；标准MACD别名规范化并直接验收。修复oneshot退出杀daemon样本的问题，新启动任务会等待至阶段终点。

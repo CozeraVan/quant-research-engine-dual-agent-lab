@@ -1,5 +1,17 @@
 # Coding Handoff
 
+## 2026-12-09 stoch_j派生因子与样本范围修复
+
+- indicators新增`STOCHJFactor`、9/3/3配置及测试；`run_factor_admin`执行股票范围改为`codes or sample_codes`。
+- 单测2项通过；官方plan仅`stoch_j_9_3_3`，单股sample processed=1/failed=0。近期J与库存K/D仅有numeric舍入差，历史K/D本身存在旧基线差异。
+- 全量回填日志`.tmp/stoch-j-full-backfill-20261209.log`，仍在运行，未验收/未commit。
+
+## 2026-12-08 ema_250两股全历史影子修复
+
+- 使用`IND_PRICE_BASIS=raw`的DBManager全历史输入与`ta.ema(length=250)`；独立校验为250日SMA播种、adjust=False递推，两股最大差0。
+- 新建影子`factors.ema250_repair_shadow_20261208`及审计`factors.ema250_repair_audit_20261208`，未UPDATE/DELETE生产表，未改代码。
+- 证据`.tmp/ema250-two-symbol-shadow-20261208.json`、`.tmp/ema250-independent-formula-check-20261208.json`。
+
 ## 2026-12-08 默认参数缺因子闭环
 
 - worker候选改为`params is not None`，空字典转为官方默认；MACD空字典规范化别名。oneshot对sample/backfill_started等待至非running，避免daemon线程随CLI退出。

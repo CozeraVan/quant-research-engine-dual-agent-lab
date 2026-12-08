@@ -1,5 +1,15 @@
 # Review Report
 
+## 2026-12-09 stoch_j派生因子自审
+
+- Review Status：IN PROGRESS。代码与单股样本通过，全量回填未完成，不得标记闭环。
+- 曾误用sample-codes导致全市场启动，已停止并补回归；部分新列保留审计，未删除、未伪造成功。
+
+## 2026-12-08 ema_250两股全历史影子修复自审
+
+- Review Status：PASS（小样本）。两股行数、非空数、首末日与独立公式均复核，生产未改。
+- 注意：初次独立公式误用adjust=True已弃用，最终以SMA播种+adjust=False的零差证据为准；不以早期错误报告作结论。
+
 ## 2026-12-08 默认参数缺因子闭环自审
 
 - Review Status：PASS，无Required Fixes。112 passed；默认MACD已验收，stoch_j派生列明确人工，不伪造自动闭环。
