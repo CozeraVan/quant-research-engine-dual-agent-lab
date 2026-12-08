@@ -9,9 +9,24 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 from types import SimpleNamespace
+
+
+def is_shared_mode(request: dict) -> bool:
+    return request.get("mode") in {"shared", "shared_cash"}
+
+
+def clean_nonfinite(value):
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {key: clean_nonfinite(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [clean_nonfinite(item) for item in value]
+    return value
 
 import pandas as pd
 from sqlalchemy import create_engine, text
@@ -32,7 +47,7 @@ def rebuild(run_dir: Path, output_dir: Path) -> dict:
     results = {}
     request_path = run_dir / "request.json"
     request = json.loads(request_path.read_text()) if request_path.exists() else {}
-    if request.get("mode") == "shared_cash":
+    if is_shared_mode(request):
         curve = pd.read_csv(artifacts / "equity_curve.csv")
         initial = float(curve["total_equity"].iloc[0])
         curve["daily_return"] = curve["total_equity"].pct_change(fill_method=None)
@@ -85,6 +100,7 @@ def rebuild(run_dir: Path, output_dir: Path) -> dict:
         "sharpe": risk.get("sharpe"),
         "return_curve_basis": "reserved_initial_capital_v1",
     })
+    performance = clean_nonfinite(performance)
     output_dir.mkdir(parents=True, exist_ok=True)
     curve.to_csv(output_dir / "equity_curve.csv", index=False)
     build_drawdown_curve(curve).to_csv(output_dir / "drawdown_curve.csv", index=False)

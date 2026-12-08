@@ -533,3 +533,47 @@ class TestEngineEquivalenceE2E:
             assert days[-1].total_equity == pytest.approx(final_a, rel=1e-8), (
                 f"{symbol} 末净值不一致: roller={days[-1].total_equity} engine={final_a}"
             )
+
+
+class TestHttpRetry:
+    def test_url_error_retries_until_success(self, monkeypatch):
+        import io
+        import urllib.error
+
+        calls = []
+        monkeypatch.setattr(sr.time, "sleep", lambda _: None)
+
+        def fake_urlopen(req, timeout):
+            calls.append(timeout)
+            if len(calls) < 3:
+                raise urllib.error.URLError("temporary eof")
+            return io.BytesIO(b'{"ok":true}')
+
+        monkeypatch.setattr(sr.urllib.request, "urlopen", fake_urlopen)
+        assert sr._http_json("GET", "https://example.test", "token") == {"ok": True}
+        assert len(calls) == 3
+
+    def test_non_retryable_http_error_fails_immediately(self, monkeypatch):
+        import urllib.error
+
+        calls = []
+
+        def fake_urlopen(req, timeout):
+            calls.append(timeout)
+            raise urllib.error.HTTPError(req.full_url, 500, "server", {}, None)
+
+        monkeypatch.setattr(sr.urllib.request, "urlopen", fake_urlopen)
+        with pytest.raises(RuntimeError, match="HTTP 500"):
+            sr._http_json("GET", "https://example.test", "token")
+        assert len(calls) == 1
+
+
+def test_roll_job_skips_already_completed_target_without_loading_artifacts(tmp_path):
+    rows, diag = sr.roll_job(
+        {"job_id": 1, "last_daily": "2026-12-08"},
+        store=None,
+        target_date=date(2026, 12, 8),
+        artifacts_dir=tmp_path / "missing",
+    )
+    assert rows == []
+    assert diag["note"] == "目标日期已滚动，无需重复计算"

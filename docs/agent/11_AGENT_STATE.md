@@ -19,6 +19,46 @@ This file is the source of truth for single-agent workflow recovery.
 > 32 项远期/挂起任务（来自 §7、§8 N1–N4、§11.4/§11.7 与 19/20/21/22 专项文档）。
 > 只报 A–E 会让用户误以为「挂起任务又不见了」——已因此被质疑多次，禁止再犯。
 
+### 2026-12-08 历史收益曲线全量治理（DONE）
+
+- 16条异常全部备份迁移，指定run恢复19.3519%/7.3106%；本地291条与生产1436条一致性失败均0。审计脚本及shared/NaN兼容已部署，未commit/push。
+
+### 2026-12-08 全118经典策略滚动（DONE）
+
+- 21:53成功结束，公网126/126均有tracking，失败0；证据`.tmp/full118-roll-resumed-final-20261208.log`。未commit/push。
+
+### 2026-12-08 滚动重复计算优化（已部署）
+
+- 已完成日期直接跳过，24 passed/1 skipped；公网76项跟踪，续跑中。回滚`/tmp/qre-deploy-20261208T115900Z.bak`，未commit/push。
+
+### 2026-12-08 分钟入库、滚动重试与chunk压缩（压缩DONE）
+
+- 220 chunks压缩完成，T-7未压缩=0，磁盘187G→393G；最新与旧数据可读。全118滚动仍运行，未commit/push。
+
+### 2026-12-08 缺因子申请自动闭环（已部署）
+
+- 分钟最新12-08 15:30；滚动网络重试23 passed/1 skipped并续跑；单chunk压缩验证通过，批量执行中。未commit/push。
+
+### 2026-12-08 缺因子申请自动闭环（已部署）
+
+- 官方sample/backfill/recheck状态机与5分钟timer已上线，单活跃、原子队列、手动项不阻塞；7 passed，真实空转未创建任务。回滚`/tmp/qre-deploy-20261208T105330Z.bak`，未commit/push。
+
+### 2026-12-08 ema_250历史复权基线审计（DONE）
+
+- 近期隐含复权输入与当前adj_factor一致，差异定位为2026-10迁移的历史EMA基线；需受影响股票全历史重算，不能只补窗口。证据`.tmp/ema250-audit-20261208.json`，未改库。
+
+### 2026-12-08 Alpha191四候选小样本（DONE，不扩大）
+
+- Alpha062高秩−3.7719%、Alpha030低秩−16.2050%，Alpha070/150低秩0交易；不支持扩大。证据`.tmp/alpha191-candidate-smoke/`。
+
+### 2026-12-08 分钟CSV增量入库（DONE）
+
+- 8080任务20261208T100207665473完成34天/失败0，最新分钟2026-12-07 15:30；运行环境统一quant_ts .venv，回归1项通过。未commit/push。
+
+### 2026-12-08 全118滚动日志可观测性（进行中）
+
+- service新增PYTHONUNBUFFERED=1，ECS已同步；本机待当前全量滚动结束后安装，防止重复执行。回滚`/tmp/qre-deploy-20261208T084041Z.bak`，未commit/push。
+
 ### 2026-12-08 经典策略ItemList结构化数据（已部署，待人工验收）
 
 - showcase输出126个公开Dataset成员，42 passed/14 skipped，首尾83/355正确。回滚`/tmp/qre-deploy-20261208T083756Z.bak`，未commit/push。

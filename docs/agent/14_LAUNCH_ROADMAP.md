@@ -380,12 +380,12 @@ item3（MACD，50.4 万笔）worker RSS 峰值 **13.97 GB**，MemAvailable 最�
 
 **F.1 研究与因子（来源 21_FACTOR_LIBRARY_PLAN、§7）**
 1. 聚类动量因子研究：8080 已有 demo 页，**策略化未启动**。
-2. Alpha191 因子策略层应用：191 个已全量入库，**策略层待挖**。
+2. Alpha191 因子策略层应用：191个已全量入库，模板已落地；2026-12-08四候选5股小样本完成，Alpha062/030负收益、070/150零交易，本批不扩大，后续候选待挖。
 3. cluster-ashare 聚类消费场景扩展：`company_tags` 三层已建，**消费场景待扩**。
 4. 因子通道B：`alpha_125/250/500/1000d_000300`、`alpha_528/792/1320d_000001` 七个回归 alpha
    + `small_cap_reversal_21d`（截面）——**待做**，走 alpha191 式面板管线。
 5. `dividend_yield_3y_avg` 等 2 个因子**待 dividend 回填**后才能复现。
-6. 缺因子申请闭环：8081 可提交申请（JSONL），**自动补因子入库未做**。
+6. 缺因子申请闭环：**2026-12-08已上线**——归一化单period内置因子自动sample→backfill→recheck，5分钟timer；多参数/默认参数仍走人工factor-admin。
 
 **F.2 引擎与工程（来源 §7、§8 N1–N4、§11.4）**
 7. 回测执行器拆独立服务：R6 证明必要性（GUI OOM 杀回测），ECS Phase 0 前置项——**挂起**。
@@ -401,11 +401,11 @@ item3（MACD，50.4 万笔）worker RSS 峰值 **13.97 GB**，MemAvailable 最�
 
 **F.3 数据与运维遗留（来源 11_AGENT_STATE / 16_ECS_DEPLOYMENT / 20_DATA_DICTIONARY）**
 16. `public.stock_daily_qfq_legacy` 已不存在：**待用户决定**接受无 qfq 回滚，或从 tushare 重拉应急档（另起新名）。
-17. 分钟线压缩缺口约 **140GB**：213 个早于 T-7 的 chunk 未压缩，重跑 `compress_minute_chunks.sh` 可回收 ~139GB。**2026-11-11 用户裁定：分时数据已停更两三周，先不做压缩；等本周交易日结束后，先下载同步分时数据，再统一压缩。**在此之前不做任何分钟线任务。
+17. 分钟线压缩：**2026-12-08已完成**。新分钟数据入库后单chunk验证，再批量压缩220 chunks，T-7未压缩=0；磁盘可用187G→393G，回收约206G，查询正常。日志`quant_ts/logs/minute_compress.log`。
 18. 分钟线落后日线（定时器空转）：**待确认数据源侧**。
 19. `akshare_data` 5.8GB 无消费者：**待用户确认删除**。
 20. 本地无 `tushare_data` 逻辑备份 / 定期 dump 策略：**2026-11-11 用户裁定挂起**——本地单盘备份意义有限，**等全线上云、有多个地点的数据盘可存储后再做**。脚本与 systemd timer 已备（`deploy/cloud/backup-market-db-weekly.sh` + `qre-market-backup.timer`），届时 `systemctl enable --now qre-market-backup.timer` 即可启用。首次试跑的半成品已删除。
-21. `ema_250` 口径核查：**2026-11-15 已完成**。生成端 `pandas_ta.ema(length=250)` 与 pandas `ewm(span=250,adjust=False)` 递推一致；全历史重排后仍出现个股稳定比例差（如 600519 约 1.008、601318 约 1.031），并非单纯种子/暖机。指向因子存值所用历史价格/复权因子快照与当前输入不一致，不重算全库；后续归属数据新鲜度/历史复权快照审计。验证脚本已改全历史，证据 `.tmp/ema250-full-history-20261115.txt`。
+21. `ema_250` 口径核查：**2026-12-08审计闭环**。近期递推隐含复权输入与当前adj_factor一致，差异定位为2026-10原始价迁移的历史EMA基线不一致，非公式差异。后续修复须按受影响股票全历史重算刷新基线，不能只补10月窗口。证据`.tmp/ema250-audit-20261208.json`。
 22. NL 编译缓存自动清理：**2026-11-15 已完成并部署**——cache 90 天未命中清理、rate 7 天未更新清理，每进程每日一次；管理台展示同源 TTL 与真实计数。后处理变化仍须手动 bump `NL_COMPILER_CACHE_VERSION`。
 23. 游客→注册转化无跨会话关联（口径 `unlinked`，未扩展追踪 schema）；NL 裁判无置信度输出、不做阈值校准结论。
 24. `stock_daily` 北交所异常低价：**已完成**。2026-11-11实测79行异常已归0；2026-12-08以相同条件`ts_code LIKE '920%.BJ' AND low < 0.2*close`复核仍为0，无需再改库。

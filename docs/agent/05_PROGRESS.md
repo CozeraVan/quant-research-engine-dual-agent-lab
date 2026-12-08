@@ -1,3 +1,23 @@
+2026-12-08 历史收益曲线全量治理完成：指定run 20261116T080756936506顶部/曲线恢复19.3519%与超额7.3106%；16条异常全部离线勾稽并备份迁移。新增审计脚本与shared模式/NaN兼容修复，最终本地291条与生产1436条指标/曲线/超额不一致均0。证据`.tmp/return-curve-audit-all-20261208.json`与`.tmp/production-return-audit-20261208.json`。
+
+2026-12-08 全118经典策略滚动完成：21:53 ExecMainStatus=0，最终公网126/126均有tracking，滚动失败0；实时日志`.tmp/full118-roll-resumed-final-20261208.log`。网络重试与last_daily早退生效。
+
+2026-12-08 滚动重复计算优化：`last_daily>=target_date`时直接跳过，不再重建全市场状态；24 passed/1 skipped。服务已恢复并推进至CF-069，公网76项跟踪。回滚`/tmp/qre-deploy-20261208T115900Z.bak`，未commit/push。
+
+2026-12-08 分钟chunk批量压缩完成：220 chunks约19.6分钟，T-7未压缩=0，最新12-08 15:30可读，旧样本592万行可读；磁盘可用由187G升至393G，释放约206G。日志`quant_ts/logs/minute_compress.log`。
+
+2026-12-08 分钟数据12-08已入库：1,355,460行，审计一致，最新15:30；全118滚动中途SSL EOF已加入429/502/503/504与网络错误3次有限重试，23 passed/1 skipped并恢复续跑。单chunk压缩7.9s、is_compressed=true、5,920,458行可读后，批量压缩已启动。
+
+2026-12-08 缺因子申请自动闭环已上线：`factor_request_worker.py`按单活跃请求推进官方sample→确认→全量backfill→recheck，原子写队列，手动项不阻塞合格项。7 passed；5分钟timer enabled/active，真实空转manual_required且未创建任务。回滚`/tmp/qre-deploy-20261208T105330Z.bak`，未commit/push。
+
+2026-12-08 ema_250复权审计完成：用alpha=2/251反推近期隐含输入，600519/000651/300750/601318的implied_factor与当前adj_factor在舍入范围一致，但全历史EMA仍分裂，定位为2026-10原始价迁移时历史基线不一致，非pandas_ta公式差异。需按受影响股票全历史重算，不能只补10月窗口。证据`.tmp/ema250-audit-20261208.json`，未改库。
+
+2026-12-08 Alpha191四候选小样本完成：5股×2024-11-01～2026-10-30。Alpha062高秩188笔/−3.7719%；Alpha030低秩172笔/−16.2050%；Alpha070/150低秩均0交易。该批次不支持扩大至100股或全量，暂不重跑。证据`.tmp/alpha191-candidate-smoke/`。
+
+2026-12-08 分钟CSV增量入库完成：8080手动任务`20261208T100207665473`处理34天、删除34个已校验CSV、失败0；最新分钟水位2026-12-07 15:30，最近8日rows_csv==rows_db。首次uv环境缺psycopg2，8080与systemd统一改quant_ts `.venv/bin/python3`，新增1项回归。未commit/push。
+
+2026-12-08 全118滚动审计：当前journal只有Starting，Python缓冲导致中途日志不可见，公网已成功出现6项跟踪数据。service新增`PYTHONUNBUFFERED=1`并通过verify/ECS同步；本机将在当前滚动结束后安装，避免重复触发。回滚`/tmp/qre-deploy-20261208T084041Z.bak`，未commit/push。
+
 2026-12-08 经典策略列表ItemList结构化数据已部署：showcase输出126个公开Dataset成员，42 passed/14 skipped，首尾83/355正确。回滚`/tmp/qre-deploy-20261208T083756Z.bak`，未commit/push。
 
 2026-12-08 经典策略滚动调度改至工作日18:35：panel实际通常18:25完成，原18:10可能读到未齐因子。新timer/service已安装并systemd verify；daemon-reload触发一次全118生产滚动，当前运行中，既有4策略数据正常。回滚`/tmp/qre-deploy-20261208T083352Z.bak`，本地备份`/tmp/qre-showcase-schedule-pre-20261208/`，未commit/push。

@@ -1,0 +1,14 @@
+[Unit]
+Description=Advance missing-factor requests through official indicator pipelines
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=van
+WorkingDirectory=/home/van/quant-workspace/quant-research-engine-dual-agent-lab
+EnvironmentFile=-/home/van/quant-workspace/quant-research-engine-dual-agent-lab/.env
+Environment=QRE_MARKET_DB_URL=postgresql+psycopg:///tushare_data
+ExecStart=/home/van/.local/bin/uv run python scripts/factor_request_worker.py --once
+Nice=10
+SyslogIdentifier=qre-factor-request-worker

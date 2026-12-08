@@ -1,5 +1,25 @@
 # Coding Handoff
 
+## 2026-12-08 历史收益曲线全量治理
+
+- `migrate_initial_capital_curve`新增is_shared_mode/clean_nonfinite；`audit_return_curve_consistency.py`新增终端与超额审计。
+- 5项测试通过；16条异常全部迁移。最终本地291条与生产1436条失败0。回滚`/tmp/qre-deploy-20261208T142552Z.bak`，未commit/push。
+
+## 2026-12-08 滚动网络重试与分钟chunk压缩
+
+- `showcase_roller._http_json`三次有限重试，退避1/2秒；HTTP其他错误立即失败。回滚`/tmp/qre-deploy-20261208T112202Z.bak`。
+- 单chunk `_hyper_67_56121_chunk`压缩7.9s，批量脚本`quant_ts/compress_minute_chunks.sh`后台执行中。未commit/push。
+
+## 2026-12-08 缺因子申请自动闭环
+
+- `scripts/factor_request_worker.py`推进官方sample/confirm/backfill/recheck；`deploy/scheduling/factor-request-worker.{service,timer}`每5分钟一次。
+- 7 passed；真实空转manual_required，timer enabled/active。回滚`/tmp/qre-deploy-20261208T105330Z.bak`，未commit/push。
+
+## 2026-12-08 分钟CSV增量入库环境
+
+- `daily_jobs.PIPELINES['minute-ingest'].cmd`与`/etc/systemd/minute-csv-ingest.service`统一quant_ts `.venv/bin/python3`。
+- 新增1项解释器合同测试；任务20261208T100207665473完成34天/失败0，最新2026-12-07 15:30。未commit/push。
+
 ## 2026-12-08 经典策略ItemList结构化数据
 
 - `_showcase_json_ld(items)`生成ItemList及成员Dataset，showcase模板tojson输出；复用同一items。

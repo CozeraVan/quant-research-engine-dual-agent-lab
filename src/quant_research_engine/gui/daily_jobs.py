@@ -56,7 +56,7 @@ PIPELINES: dict[str, dict[str, Any]] = {
     },
     "minute-ingest": {
         "label": "分钟线 stock_minute_1m 入库",
-        "cmd": [UV_BIN, "run", "python", "minute_csv_daily_ingest.py"],
+        "cmd": [str(QUANT_TS_DIR / ".venv/bin/python3"), "minute_csv_daily_ingest.py"],
         "cwd": QUANT_TS_DIR,
         "unit": "minute-csv-ingest.service",
         "log_dirs": [],

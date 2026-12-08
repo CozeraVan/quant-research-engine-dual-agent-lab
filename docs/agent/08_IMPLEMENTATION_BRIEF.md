@@ -1,5 +1,23 @@
 # Implementation Brief
 
+## 2026-12-08 历史收益曲线全量治理
+
+1. 用既有迁移脚本离线重建异常run，终点必须与strategy_total_return严格勾稽，备份后替换；不重跑交易。
+2. 修复迁移脚本shared/shared_cash识别及NaN序列化；新增只读审计脚本检查指标、曲线、基准与超额。
+3. 全量复核本地与生产，禁止仅修当前一条。
+
+## 2026-12-08 缺因子申请自动闭环
+
+1. 复用既有factor-admin sample链、人工确认入口、全量backfill和队列recheck，不生成/执行任意代码。
+2. 单活跃请求，pending→sample_running→backfill_running→fulfilled/failed；多参数保留人工，且不阻塞后续合格申请。
+3. 原子写队列、非阻塞进程锁、5分钟oneshot timer；先状态机测试再真实空转验收。
+
+## 2026-12-08 分钟CSV增量入库环境修复
+
+1. 8080与systemd统一使用quant_ts项目`.venv/bin/python3`，避免uv环境缺psycopg2。
+2. 用1项命令合同测试固定解释器；8080手动执行34天增量，逐日rows_csv==rows_db后才允许删除CSV。
+3. 验收最新水位与审计，不跑全量历史入库。
+
 ## 2026-12-08 经典策略ItemList结构化数据
 
 1. showcase SSR输出ItemList，成员只来自verified公开条目，含序号、名称、Dataset链接和实际区间。

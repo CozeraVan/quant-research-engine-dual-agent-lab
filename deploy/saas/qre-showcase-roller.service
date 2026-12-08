@@ -32,6 +32,7 @@ Type=oneshot
 User=van
 WorkingDirectory=/home/van/quant-workspace/quant-research-engine-dual-agent-lab
 EnvironmentFile=/etc/qre-saas-worker.env
+Environment=PYTHONUNBUFFERED=1
 ExecStart=/home/van/.local/bin/uv run python scripts/showcase_roller.py --push
 Nice=10
 SyslogIdentifier=qre-showcase-roller

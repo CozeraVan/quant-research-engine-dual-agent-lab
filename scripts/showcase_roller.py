@@ -27,6 +27,7 @@ import argparse
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -88,12 +89,19 @@ def _http_json(method: str, url: str, token: str, payload: dict[str, Any] | None
     req.add_header("X-Worker-Token", token)
     if body is not None:
         req.add_header("Content-Type", "application/json")
-    try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            return json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")[:300]
-        raise RuntimeError(f"ECS {method} {url} -> HTTP {exc.code}: {detail}") from exc
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")[:300]
+            if exc.code not in (429, 502, 503, 504) or attempt == 2:
+                raise RuntimeError(f"ECS {method} {url} -> HTTP {exc.code}: {detail}") from exc
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+            if attempt == 2:
+                raise RuntimeError(f"ECS {method} {url} 网络请求失败: {exc}") from exc
+        time.sleep(2 ** attempt)
+    raise AssertionError("unreachable")
 
 
 def fetch_showcase_jobs(base_url: str, token: str) -> list[dict[str, Any]]:
@@ -731,13 +739,15 @@ def roll_job(
     from quant_research_engine.data.assembler import ResearchFrameAssembler
 
     job_id = int(job["job_id"])
+    last_daily = job.get("last_daily")
+    last_daily_date = pd.Timestamp(str(last_daily)).date() if last_daily else None
+    if last_daily_date and target_date <= last_daily_date:
+        return [], {"job_id": job_id, "note": "目标日期已滚动，无需重复计算"}
     if artifacts_dir is None:
         artifacts_dir = resolve_run_dir(job, runs_root)
     freeze = reconstruct_states(artifacts_dir)
     roll_params, market_fields, spec, profile = build_roll_params(job)
 
-    last_daily = job.get("last_daily")
-    last_daily_date = pd.Timestamp(str(last_daily)).date() if last_daily else None
     if target_date <= freeze.freeze_date.date():
         return [], {"job_id": job_id, "note": "目标日期不晚于冻结日，无需滚动"}
 

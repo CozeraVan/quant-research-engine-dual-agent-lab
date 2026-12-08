@@ -1,5 +1,62 @@
 # Task Handoff
 
+## 2026-12-08 历史收益曲线全量治理（DONE）
+
+- 指定run 20261116T080756936506顶部与曲线已统一19.3519%/超额7.3106%；另13条终点异常与3条缺列全部离线验证后迁移，原文件备份`.tmp/curve-original-20261116T080756936506/`与`.tmp/curve-migration-batch16-backup/`。
+- `migrate_initial_capital_curve`支持shared/shared_cash及NaN→null；新增`audit_return_curve_consistency.py`。测试5项通过。
+- 最终本地291条与生产1436条指标/曲线/基准/超额不一致均0。证据`.tmp/return-curve-audit-all-20261208.json`、`.tmp/production-return-audit-20261208.json`。未commit/push。
+
+## 2026-12-08 全118经典策略滚动（DONE）
+
+- 21:53服务`Result=success/ExecMainStatus=0`，公网126/126均有tracking，无untracked，日志无“滚动失败”。
+- 网络有限重试与last_daily早退均生效；最终日志`.tmp/full118-roll-resumed-final-20261208.log`。未commit/push。
+
+## 2026-12-08 滚动重复计算优化（已部署）
+
+- `last_daily>=target_date`直接返回，不再为已完成日期重建全市场状态，避免数小时无效重复计算。
+- 24 passed/1 skipped；已恢复续跑，公网76项跟踪。回滚`/tmp/qre-deploy-20261208T115900Z.bak`，未commit/push。
+
+## 2026-12-08 分钟入库、滚动重试与chunk压缩（压缩DONE）
+
+- 12-08分钟入库1,355,460行；滚动网络重试23 passed/1 skipped并恢复。
+- 批量压缩220 chunks完成，T-7未压缩=0，最新与旧样本查询正常；可用磁盘187G→393G，释放约206G。日志`quant_ts/logs/minute_compress.log`。
+- 全118滚动仍运行，未宣称完成；未commit/push。
+
+## 2026-12-08 缺因子申请自动闭环（已部署）
+
+- 12-08分钟CSV入库1,355,460行，最新15:30，审计一致。
+- 全118滚动在CF-059回传遇SSL EOF，`_http_json`加入3次有限重试，23 passed/1 skipped；已恢复续跑，回滚`/tmp/qre-deploy-20261208T112202Z.bak`。
+- 单chunk压缩7.9秒，is_compressed=true，5,920,458行可读；剩余旧chunk批量压缩后台执行中，未宣称完成。未commit/push。
+
+## 2026-12-08 缺因子申请自动闭环（已部署）
+
+- 新`factor_request_worker.py`复用官方sample/confirm/full-backfill/recheck，单活跃请求、非阻塞锁、原子队列；只接受period明确的归一化内置因子，多参数/默认参数仍走人工factor-admin。
+- 7 passed覆盖启动、确认、完成、失败、单活跃和手动项跳过；5分钟timer已enabled/active，真实空转manual_required，未创建任务。
+- ECS回滚`/tmp/qre-deploy-20261208T105330Z.bak`，未commit/push。
+
+## 2026-12-08 ema_250历史复权基线审计（DONE）
+
+- 反推近期EMA递推隐含输入，四只主要样本的implied_factor与当前adj_factor在舍入范围一致，而全历史重算仍与存值不同。
+- 根因收敛为2026-10原始价迁移的历史EMA基线不一致；不是近期行情或pandas_ta递推公式差异。
+- 修复方向为受影响股票全历史重算刷新基线，不能只补10月窗口。证据`.tmp/ema250-audit-20261208.json`，未改库/未重算。
+
+## 2026-12-08 Alpha191四候选小样本（DONE，不扩大）
+
+- 5股×两年：Alpha062高秩188笔、收益−3.7719%、回撤−8.9564%、胜率52.66%；Alpha030低秩172笔、收益−16.2050%、回撤−26.6117%、胜率42.44%。
+- Alpha070/150低秩均0交易，无法评估；CLI无基准参数，超额为null，不伪造对比。
+- 结论：此批次不支持100股或全量，保留产物`.tmp/alpha191-candidate-smoke/`，未改代码。
+
+## 2026-12-08 分钟CSV增量入库（DONE）
+
+- 8080任务`20261208T100207665473` completed：34天入库、34个CSV校验后删除、失败0，约15分钟；最新水位2026-12-07 15:30。
+- 首次失败根因是uv运行环境缺psycopg2；8080 daily_jobs与systemd ExecStart统一使用`quant_ts/.venv/bin/python3`，systemd备份`/tmp/minute-csv-ingest-pre-20261208.service`。
+- 新增`test_minute_ingest_uses_quant_ts_project_venv`通过；最近8日rows_csv==rows_db。未commit/push。
+
+## 2026-12-08 全118滚动日志可观测性（进行中）
+
+- 当前journal仅Starting，缓冲使中途成功/失败明细不可见；公网已有6项跟踪数据，进程仍运行。
+- service新增`PYTHONUNBUFFERED=1`，verify与ECS同步通过；本机待当前滚动结束后安装，避免重复触发。回滚`/tmp/qre-deploy-20261208T084041Z.bak`，未commit/push。
+
 ## 2026-12-08 经典策略ItemList结构化数据（已部署，待人工验收）
 
 - showcase新增ItemList JSON-LD，成员仅verified公开策略，含实际区间与Dataset链接。

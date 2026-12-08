@@ -159,6 +159,7 @@ def test_admin_page_has_mode_banner(app_client):
 def jobs_env(monkeypatch, tmp_path):
     monkeypatch.setattr("quant_research_engine.gui.daily_jobs.DAILY_JOBS_DIR", tmp_path / "daily-jobs")
     monkeypatch.setattr("quant_research_engine.gui.daily_jobs._active_jobs", {})
+    monkeypatch.setenv("QRE_SCHEDULING_LOCK_PATH", str(tmp_path / "schedule.lock"))
     return tmp_path
 
 
@@ -187,6 +188,12 @@ def test_daily_job_success_command_construction(jobs_env):
     assert cmd[:3] == ["/home/van/.local/bin/uv", "run", "python"]
     assert "sync_manager.py" in cmd and "--mode" in cmd and "daily" in cmd
     assert cwd == PIPELINES["quant-ts"]["cwd"]
+
+
+def test_minute_ingest_uses_quant_ts_project_venv():
+    cmd = PIPELINES["minute-ingest"]["cmd"]
+    assert cmd[0] == "/home/van/quant-workspace/quant_ts/.venv/bin/python3"
+    assert cmd[1] == "minute_csv_daily_ingest.py"
 
 
 def test_daily_job_waits_for_running_backtest(jobs_env, monkeypatch):

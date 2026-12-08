@@ -1,5 +1,40 @@
 # Review Report
 
+## 2026-12-08 历史收益曲线全量治理自审
+
+- Review Status：PASS，无Required Fixes。所有迁移先离线勾稽并备份，交易未重跑；shared/NaN兼容测试通过。
+- 指定run三处恢复同源；16条异常全部迁移。最终本地291条与生产1436条指标/曲线/超额不一致均0，未commit/push。
+
+## 2026-12-08 全118经典策略滚动自审
+
+- Review Status：PASS，无Required Fixes。最终ExecMainStatus=0，公网126/126均有tracking，日志无失败项。
+- 网络重试与早退优化生效，最终证据`.tmp/full118-roll-resumed-final-20261208.log`。未commit/push。
+
+## 2026-12-08 滚动重复计算优化自审
+
+- Review Status：PASS，无Required Fixes。仅last_daily已覆盖目标日时早退，不改变新增日计算与费用语义。
+- 24 passed/1 skipped；已恢复续跑，回滚`/tmp/qre-deploy-20261208T115900Z.bak`，未commit/push。
+
+## 2026-12-08 分钟chunk批量压缩自审
+
+- Review Status：PASS，无Required Fixes。先单chunk验证再批量，220 chunks完成，T-7未压缩=0。
+- 最新12-08数据1355460行与旧样本5920458行均可读；磁盘可用187G→393G，回收约206G。未commit/push。
+
+## 2026-12-08 滚动网络重试与分钟chunk压缩自审
+
+- Review Status：PASS（已完成切片）。网络重试仅429/502/503/504和连接错误，最多3次，不掩盖业务错误；23 passed/1 skipped。
+- 单chunk压缩成功且592万行可读，批量仍在执行，未宣称全部压缩完成。未commit/push。
+
+## 2026-12-08 缺因子申请自动闭环自审
+
+- Review Status：PASS，无Required Fixes。仅接受period明确的归一化内置因子，官方sample通过才允许全量；不执行任意代码。
+- 7项状态测试通过，手动项不会阻塞合格申请；真实timer空转未创建任务。回滚`/tmp/qre-deploy-20261208T105330Z.bak`，未commit/push。
+
+## 2026-12-08 分钟CSV增量入库自审
+
+- Review Status：PASS，无Required Fixes。仅修正解释器路径，不改入库格式/单位/幂等；CSV均在rows_csv==rows_db后删除。
+- 1项合同测试通过；8080任务34天/失败0，最新水位2026-12-07 15:30，最近8日审计一致。未commit/push。
+
 ## 2026-12-08 经典策略ItemList结构化数据自审
 
 - Review Status：PASS，无Required Fixes。列表与详情共用showcase白名单，无私有条目；成员URL与现有公开页一致。
