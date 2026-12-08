@@ -19,6 +19,36 @@ This file is the source of truth for single-agent workflow recovery.
 > 32 项远期/挂起任务（来自 §7、§8 N1–N4、§11.4/§11.7 与 19/20/21/22 专项文档）。
 > 只报 A–E 会让用户误以为「挂起任务又不见了」——已因此被质疑多次，禁止再犯。
 
+### 2026-12-08 小批量经典策略生产滚动（DONE）
+
+- CF-001/003/044各21行、CF-399 6行均成功；缺冻结日行情时从下一有效bar续跑，21 passed/1 skipped。公网data_until=11-30，回滚`/tmp/qre-deploy-20261208T081707Z.bak`，未commit/push。
+
+### 2026-12-08 保存股票池日更自动刷新（已部署）
+
+- panel成功后ExecStartPost自动refresh-all；3项测试/dry-run/systemd verify通过，真实接口0池0任务。本机drop-in生效，ECS回滚`/tmp/qre-deploy-20261208T081249Z.bak`，未commit/push。
+
+### 2026-12-08 CF-399生产增量（DONE）
+
+- 6行upsert完成，公网data_until=11-30、tracking_days=6、总收益43.7395%；日志`.tmp/cf399-roll-push-20261208.log`。
+
+### 2026-12-08 CF-399全市场滚动冒烟（PASS）
+
+- 固定基线宇宙消除新上市注资跳变；5193股/0新增/6日约105秒，逐日复利最大差0.052元，末权益747589304.45。日志`.tmp/cf399-roll-dry-run-fixed-universe-20261208.log`，回滚`/tmp/qre-deploy-20261208T080530Z.bak`。
+
+### 2026-12-08 本地视频制作数据包（DONE，待人工验收）
+
+- `scripts/video_package.py`与3项测试完成；Job400真实包29文件/3.7MB，路径`/home/van/qre-outputs/video_packages/job-400`，含FILES.csv与3只个股，无内部请求/日志。最终31 passed/1 skipped，ECS回滚`/tmp/qre-deploy-20261208T075438Z.bak`。未commit/push。
+
+### 2026-12-08 经典策略持续净值滚动器（已部署，待人工验收）
+
+- Run ID回退、YAML内容校验、嵌套目录与预留资金聚合已修；34 passed/1 skipped及5股完整引擎对账通过。
+- 真实CF-399单股11-23只读滚动成功，未推送生产、未跑全量。回滚`/tmp/qre-deploy-20261208T073411Z.bak`与`/tmp/qre-deploy-20261208T074659Z.bak`，未commit/push。
+
+### 2026-12-08 CF-044～046实际区间误标（已部署，待人工验收）
+
+- showcase改读summary实际起止日，params仅作回退；CF静态索引同步。118项快照扫描仅这三项异常，修后0；相关13 passed。
+- 公网279/280/281均显示2025-06-26～2026-10-30，正常399不受影响。回滚`/tmp/qre-deploy-20261208T072834Z.bak`，未commit/push。
+
 ### 2026-11-21 顶栏《我不是股神》入口（DONE，待commit）
 
 - base全站主导航新增`/game`；130 passed/14 skipped。公网点击成功，375px页面无横溢，nav内部滚动可见。回滚`/tmp/qre-deploy-20261121T143410Z.bak`。
@@ -27,6 +57,20 @@ This file is the source of truth for single-agent workflow recovery.
 
 - 11-23开机PG未ready致日更失败，worker又长期持锁；释放锁后按既有幂等管线补齐11-23/11-24行情与全部受管因子，最终watermark=2026-11-24、green=1093、lagging/red/stale/yellow=0，worker已恢复active。
 - 证据`.tmp/public-download-20261124/factors-final.json`。分钟线无新CSV仍停2026-10-21；showcase roller的CF名称映射失败未绕过，另列待修。未改代码/未commit/push。
+
+### 2026-11-25 公网个股明细归因字段恢复（DONE，待人工验收）
+
+- 收益迁移整体覆盖`chart_data`漏留`tag_analysis`，job400接口404；从`results_curve_backup_20261125`小样本后批量恢复264条，仅补归因键，剩余缺失0。公网job400显示2377只，399/400/404收益不变；102 passed，无代码改动/重跑/commit。
+
+### 2026-11-25 MACD(3,10,16)金叉全期全量（DONE）
+
+- 冒烟1554、全量1555均completed；933229笔，总收益+5.3483%、上证+88.6712%、超额−83.3229%、回撤−26.0495%、胜率34.5602%，约157.91分钟。
+- run `20261125T104006148811`，公网/8081指标曲线一致；仅金叉未做死叉，证据`.tmp/macd-3-10-16-backtest/`。
+
+### 2026-11-25 MACD(3,10,16)因子（DONE，待commit）
+
+- 三列全历史入库并接入既有日更；5866/5866失败0，最新日各5567非空，独立公式校对通过。QRE/NL/SaaS目录与公网API已部署，66项测试通过。
+- 证据`.tmp/macd-3-10-16-20261125/`，ECS回滚`/tmp/qre-deploy-20261125T091354Z.bak`，未commit/push。
 
 ### 2026-11-25 基准补数与收益口径统一（DONE，代码已提交）
 

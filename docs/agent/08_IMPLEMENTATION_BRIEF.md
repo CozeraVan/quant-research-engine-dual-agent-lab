@@ -1,5 +1,39 @@
 # Implementation Brief
 
+## 2026-12-08 保存股票池日更自动刷新
+
+1. 新增`refresh_saved_stock_pools.py`，复用worker token通道调用既有`refresh-all`，限制1～500并支持dry-run，不绕过配额/归属。
+2. `panel-factors-daily.service`仅在完整因子管线成功后以`ExecStartPost`触发，失败日更不刷新；空池返回0。
+3. 验证worker通道、limit、dry-run、systemd配置；真实接口验收无池时enqueued=0，不创建回测任务。
+
+## 2026-12-08 本地视频制作数据包
+
+1. `scripts/video_package.py`支持Run ID直接定位或公网Job ID解析本地Run；兼容嵌套/平铺产物。
+2. 只复制策略指标、组合曲线、区间统计、逐股排名、策略YAML与指定个股的净值/订单/交易/摘要；默认选最佳/最差股票，也可显式指定。
+3. 输出`video_package.json`与`FILES.csv`；排除request、日志、数据库连接和内部路径，非空目录拒绝覆盖。
+4. 合成数据TDD后用Job400及300604/000933/002731真实验证，不重跑回测。
+
+## 2026-12-08 经典策略持续净值滚动器修复
+
+1. Run ID为基线主键；ECS提供YAML时忽略展示名逐字段校验策略内容，无YAML旧调用才回退名称校验。worker接口在summary缺Run ID时回退chart_data标量，不整列读图。
+2. 兼容`artifacts/<run_id>/equity_curve.csv`嵌套产物与旧平铺目录。
+3. 滚动聚合从废弃交集口径升级为预留初始资金账户：停牌账户沿用最近权益，未上市账户计初始现金，新账户同时进入前后期权益。
+4. 单测后用真实CF-399单股只读滚动，再用5股完整引擎与增量逐日对账；不写showcase_daily、不跑全量。
+5. 全市场滚动必须固定基线宇宙；冻结后新上市股票不得携带新增初始资金中途计入，避免组合权益跳变。用全市场只读冒烟核对起止权益复利连续性。
+
+## 2026-12-08 CF实际结果区间修正
+
+1. showcase列表优先读取`summary.date_start/date_end`，缺失时才回退任务请求`params.start/end`；请求全期但因子覆盖较短时不得冒充实际全期。
+2. `CF_RESULT_INDEX.json`同步真实区间；用2026-11-14验收快照扫描118项，只有CF-044～046三项错配。
+3. TDD覆盖请求区间与实际结果区间不同；部署后公网API核对279/280/281及正常项399，不重跑回测。
+
+## 2026-11-25 MACD(3,10,16)因子新增
+
+1. indicators配置close口径MACD新增`[3,10,16]`，严格validate、plan仅允许`macd/macds/macdh_3_10_16`三列；小样本必须同时传`--codes`限制写库。
+2. 000001.SZ全历史与独立pandas_ta计算逐值比对，容差为numeric两位存储舍入；通过后8 worker全历史回填。
+3. 日更复用同一config与既有timer，不新增调度。同步QRE注册表、NL目录和SaaS元数据；排除维修shadow/backup表，修复目录校验空引用。
+4. 验收：5866/5866、失败0，最新日三列各5567非空，公网API三项可见；记录证据，未获批准不commit/push。
+
 ## 2026-11-25 基准补数与收益口径统一
 
 1. 四大基准2009年日线通过既有Tushare幂等管线补入；以新浪日线（上证/沪深300/中证500）和中证指数官方历史（四指数）交叉校对。缺失基准不得用不同区间直接计算超额。

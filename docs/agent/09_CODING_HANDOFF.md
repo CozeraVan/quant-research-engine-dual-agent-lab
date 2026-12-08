@@ -1,5 +1,40 @@
 # Coding Handoff
 
+## 2026-12-08 小批量经典策略生产滚动
+
+- `roll_symbol`新增missing_freeze_bar分支：过滤至冻结日后有效bar，首日正常估值/交易，不执行虚构冻结日调度；pending sell从0号有效bar执行。
+- 21 passed/1 skipped；CF-001/003/044各21行生产成功，公网data_until=11-30。回滚`/tmp/qre-deploy-20261208T081707Z.bak`，未commit/push。
+
+## 2026-12-08 保存股票池日更自动刷新
+
+- `scripts/refresh_saved_stock_pools.py`调用既有内部refresh-all，支持limit/dry-run；`deploy/scheduling/panel-factors-saved-pools.conf`提供ExecStartPost。
+- 本机安装于`panel-factors-daily.service.d/saved-pools.conf`，仅主流程成功触发；真实接口0池0任务。
+- 3 passed与systemd verify通过，ECS回滚`/tmp/qre-deploy-20261208T081249Z.bak`，未commit/push。
+
+## 2026-12-08 本地视频制作数据包
+
+- `scripts/video_package.py`：`locate_artifacts`兼容嵌套/平铺；`build_video_package`生成精选文件、`video_package.json`与UTF-8-SIG `FILES.csv`。
+- CLI：`uv run python scripts/video_package.py --job-id 400 --symbols 300604.SZ 000933.SZ 002731.SZ`；也支持`--run-id`与`--output`。
+- 3 passed；真实Job400输出29文件/3.7MB，源数据未改、无敏感执行文件，未commit/push。
+
+## 2026-12-08 经典策略持续净值滚动器
+
+- `app.py::api_worker_showcase_jobs`以`COALESCE(summary.run_id, chart_data.run_id)`提供标量Run ID；`showcase_roller.resolve_run_dir`校验Run ID+去展示名YAML内容，兼容嵌套输出。
+- `aggregate_portfolio`签名改为`(new_rows, freeze, initial_cash)`，维护全账户最近权益/现金/持仓；新账户前后期同时注资，不再使用交集收益。
+- 34 passed/1 skipped及5股E2E对账通过；真实CF-399单股只读验证成功。ECS回滚`/tmp/qre-deploy-20261208T073411Z.bak`与`/tmp/qre-deploy-20261208T074659Z.bak`，未commit/push。
+
+## 2026-12-08 CF实际结果区间
+
+- `gui/saas/app.py::_showcase_items`的`date_start/date_end`改为summary优先、params回退；`classic_catalog/CF_RESULT_INDEX.json`三项起点改2025-06-26。
+- 测试夹具令请求起点与实际起点不同，旧实现RED后修复；showcase相关13 passed，118项索引/结果快照错配0。
+- ECS仅部署app.py，公网三项API已核实；回滚`/tmp/qre-deploy-20261208T072834Z.bak`，未commit/push。
+
+## 2026-11-25 MACD(3,10,16)因子
+
+- `indicators_tushare/config/factors.yaml` close MACD新增[3,10,16]，既有日更自动接管；`run_factor_admin`严格新列流程回填三列，5866/5866失败0。
+- QRE `gen_factor_registry`常用参数同步三处；`factor_wizard`目录排除_shadow_/_backup_维修表，`validate_registry`展示校验改传已解析reg，修复None空引用。
+- 注册表898字段、SaaS元数据905项（含行情）及NL快照已部署。66项测试通过；通用audit新列缺列0/缺行0，历史短股票归insufficient_history。未commit/push。
+
 ## 2026-11-25 基准补数与收益口径统一
 
 - 四大基准2009年各244日已由既有Tushare管线补齐；新浪/中证官方交叉校对证据`.tmp/benchmark-unification-20261125/validation.json`。

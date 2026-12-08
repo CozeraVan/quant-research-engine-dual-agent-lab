@@ -1,5 +1,74 @@
 # Task Handoff
 
+## 2026-12-08 小批量经典策略生产滚动（DONE）
+
+- CF-001/003/044各21行及CF-399 6行均已生产upsert，公网data_until=11-30，tracking与收益延伸正常。
+- CF-001/003初次因子股301458的冻结日行情在后续数据中缺失而失败；`roll_symbol`现只从下一有效bar续跑，不虚构冻结日信号，pending sell在下一有效bar执行。
+- 21 passed/1 skipped，重试两策略各21行成功。回滚`/tmp/qre-deploy-20261208T081707Z.bak`；未commit/push。
+
+## 2026-12-08 保存股票池日更自动刷新（已部署）
+
+- 新`refresh_saved_stock_pools.py`复用worker token调用refresh-all；panel-factors-daily新增成功后的`ExecStartPost`，失败不触发。
+- 3项测试、dry-run及systemd verify通过；真实接口`enqueued=0/jobs=[]`，未创建任务。本机drop-in已生效，ECS回滚`/tmp/qre-deploy-20261208T081249Z.bak`。
+- 原“未接自动日更”状态结束；未commit/push。
+
+## 2026-12-08 CF-399生产增量（DONE）
+
+- 6行生产upsert成功，公网`data_until=2026-11-30`、tracking 11-23起6日，总收益43.7395%；冻结基线与历史交易未改。
+- 日志`.tmp/cf399-roll-push-20261208.log`。继续以CF-001/003/044验证通道、Keltner与短覆盖物化因子三类策略。
+
+## 2026-12-08 CF-399全市场滚动冒烟（PASS）
+
+- 首轮发现冻结后新上市股票携带新增初始资金进入组合，造成3850万元权益跳变；已固定基线宇宙，阻断新账户中途计入。
+- 复验5193股、0新增账户、6个交易日约105秒；逐日权益与前日复利最大差0.052元，末权益747589304.45。日志`.tmp/cf399-roll-dry-run-fixed-universe-20261208.log`。
+- 修复已同步ECS，回滚`/tmp/qre-deploy-20261208T080530Z.bak`；未跑全量回测。
+
+## 2026-12-08 本地视频制作数据包（DONE，待人工验收）
+
+- 新`scripts/video_package.py`：Run ID或Job ID定位完整本地回测，复制视频所需聚合数据与指定个股明细，生成安全`video_package.json`和`FILES.csv`，拒绝覆盖非空目录。
+- 3项测试通过；Job400真实包已生成：`/home/van/qre-outputs/video_packages/job-400`，29文件、3.7MB，含300604/000933/002731，无request/日志/连接信息。
+- 最终31 passed/1 skipped，脚本已同步ECS；回滚`/tmp/qre-deploy-20261208T075438Z.bak`。未跑回测，未commit/push。
+
+## 2026-12-08 北交所异常低价复核（无需修复）
+
+- 以精确条件`ts_code LIKE '920%.BJ' AND low < 0.2*close`只读COUNT，生产结果为0；此前修复已生效，旧待办属于未销项。
+- 14号F-24已标完成；未执行UPDATE/DELETE，未重算因子或回测。
+
+## 2026-12-08 经典策略持续净值滚动器（已部署，待人工验收）
+
+- 修复三处链路阻塞：生产summary缺Run ID时worker接口回退chart_data标量；CF展示名不再硬等于experiment.name，改Run ID+忽略名称后的YAML内容校验；兼容`artifacts/<run_id>`嵌套目录。
+- 对账发现滚动器仍用旧交集口径，已升级为预留初始资金账户：无新bar账户沿用最近权益、未上市账户计初始现金，与当前全期结果同源。
+- 相关34 passed/1 skipped，5股完整引擎对账1 passed；真实CF-399单股11-23只读滚动成功，权益734042992.12、持仓1316。未推送showcase_daily、未跑全量。回滚`/tmp/qre-deploy-20261208T073411Z.bak`与`/tmp/qre-deploy-20261208T074659Z.bak`；未commit/push。
+
+## 2026-12-08 未提交功能包盘点与回归
+
+- QRE工作树拆分为MACD(3,10,16)目录、CF实际区间、缠伦结构策略、组合结果懒加载及历史UI/配置等独立包；indicators仓仅MACD配置/文档与一份备份。
+- 相关11个测试文件341 passed，`git diff --check`、两仓状态及`check-progress-docs.sh`通过。未commit/push；CF包不包含缠伦或历史运行快照。
+
+## 2026-12-08 CF-044～046实际区间误标（已部署，待人工验收）
+
+- 根因：showcase使用任务请求`params.start/end`而非结果`summary.date_start/date_end`；三项物化因子仅从2025-06-26存在，故请求2009年但实际只有311个交易日。
+- 列表优先展示summary真实区间，缺失才回退params；静态CF索引同步。2026-11-14验收快照118项扫描确认仅这三项误标，修后错配0。
+- TDD RED→GREEN，showcase相关13 passed；ECS已部署，公网279/280/281均为2025-06-26～2026-10-30，正常399不受影响。回滚`/tmp/qre-deploy-20261208T072834Z.bak`；未commit/push。
+
+## 2026-11-25 公网个股明细归因字段恢复（DONE，待人工验收）
+
+- job400 `/symbols` 空白为 `/api/results/400/symbols` 返回404“无归因数据”，不是前端渲染故障。收益口径迁移用新 `chart_data` 整体覆盖，漏保留原 `tag_analysis`；生产备份 `results_curve_backup_20261125` 中该字段完整。
+- 先只恢复job400小样本，接口200、页面2377只后，再按同一条件批量恢复；实际UPDATE 1+263条，剩余可恢复缺失0。仅补 `tag_analysis` 键，收益指标、曲线和summary未改，无需重跑回测或重启服务。
+- 审计表 `results_tag_restore_audit_20261125`；现有 `tests/test_gui_saas.py` 102 passed。公网浏览器已见神火股份等明细，399/400/404收益值保持不变。未改代码、未commit/push。
+
+## 2026-11-25 MACD(3,10,16)金叉全期全量（DONE）
+
+- 冒烟job1554 completed；全量job1555 completed/error=null，真实T/T−1金叉入场、死叉出场，20日/T+1开盘/batch每股10万，2009-01-05～2026-11-24。
+- 5201只/5191只有交易/933229笔，总收益+5.3483%、上证+88.6712%、超额−83.3229%、回撤−26.0495%、胜率34.5602%。运行18:40:06～21:18:00约157.91分钟。
+- run `20261125T104006148811`；公网/8081总指标与曲线均5.3483%，合同2026-11-25.1。证据`.tmp/macd-3-10-16-backtest/`，未做死叉、未改代码。
+
+## 2026-11-25 MACD(3,10,16)因子（已入库并部署）
+
+- indicators close配置新增3/10/16，日更timer沿用同config且enabled/active；目标`macd_3_10_16/macds_3_10_16/macdh_3_10_16`。
+- validate失败0，000001.SZ全历史独立计算逐值对齐；全量5866/5866、失败0，最新日三列各5567非空。证据`.tmp/macd-3-10-16-20261125/`。
+- QRE注册表898字段、NL目录与SaaS元数据已同步，公网API三项中文名/canonical可见；66项测试通过。修复目录校验空引用及shadow/backup表混入。未commit/push。
+
 ## 2026-11-25 基准补数与收益口径统一（已部署，待人工验收）
 
 - 四大指数2009年各244日已补入并交叉校对；策略统一为预留初始资金账户口径，主指标/曲线/区间卡/重播同源，问号含完整公式。个股首末权益口径本就同源。

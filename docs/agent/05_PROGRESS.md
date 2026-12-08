@@ -1,3 +1,27 @@
+2026-12-08 小批量经典策略生产滚动完成：CF-001/003/044各21行、CF-399 6行均upsert成功，公网data_until=11-30。CF-001/003初次因子股301458冻结日行情后续缺失失败，新增从下一有效bar续跑，21 passed/1 skipped后重试成功。回滚`/tmp/qre-deploy-20261208T081707Z.bak`，未commit/push。
+
+2026-12-08 保存股票池自动日更已接线：panel因子全流程成功后由ExecStartPost调用worker-token refresh-all；3项测试/dry-run/systemd verify通过，真实接口0池0任务。本机drop-in生效，ECS回滚`/tmp/qre-deploy-20261208T081249Z.bak`，未commit/push。
+
+2026-12-08 CF-399六日增量已生产推送：6行upsert成功，公网`data_until=2026-11-30`、`tracking_since=11-23`、`tracking_days=6`，总收益延伸为43.7395%；未改冻结基线。日志`.tmp/cf399-roll-push-20261208.log`。
+
+2026-12-08 CF-399全市场滚动冒烟通过：首轮发现冻结后新上市账户注资跳变，固定基线宇宙后5193股、0新增账户、6日行约105秒。11-23～11-30逐日权益与冻结净值复利最大差0.052元；末权益747589304.45。只读日志`.tmp/cf399-roll-dry-run-fixed-universe-20261208.log`，未改回测。
+
+2026-12-08 本地视频制作数据包工具已完成：`scripts/video_package.py`支持Job/Run定位、精选复制、个股明细与FILES.csv，排除内部请求/日志。3项测试通过；真实Job400包29文件、3.7MB，位于`/home/van/qre-outputs/video_packages/job-400`，未跑回测、未commit/push。
+
+2026-12-08 北交所异常低价复核：以`ts_code LIKE '920%.BJ' AND low < 0.2*close`执行生产只读COUNT，结果0；该问题此前已修复，仅长期Todo未销项。已更新14号F-24，未改数据库、未重算因子或回测。
+
+2026-12-08 经典策略持续净值滚动器已修复部署：Run ID标量回退、YAML内容校验、嵌套产物目录与预留初始资金账户聚合全部落地。相关34 passed/1 skipped，5股完整引擎对账通过；真实CF-399单股11-23只读滚动成功，未推送生产、未跑全量。回滚`/tmp/qre-deploy-20261208T073411Z.bak`与`/tmp/qre-deploy-20261208T074659Z.bak`，未commit/push。
+
+2026-12-08 未提交工作树已按功能边界盘点并复跑相关测试：MACD(3,10,16)目录包、CF区间修复、缠伦结构策略、组合结果懒加载及历史UI/配置分别归组；341 passed，`git diff --check`与进度文档检查通过。缠伦及历史遗留仍不混入CF提交包，未commit/push。
+
+2026-12-08 CF-044～046“全期”误标已修并部署：showcase改读summary实际起止日、params仅作缺失回退，静态CF索引同步；118项快照扫描仅这三项异常，修后0。相关13 passed，公网279/280/281均为2025-06-26～2026-10-30，正常399不变。回滚`/tmp/qre-deploy-20261208T072834Z.bak`，未commit/push。
+
+2026-11-25 公网个股明细空白已修复：收益口径迁移整体覆盖`chart_data`时漏保留`tag_analysis`，致job400等接口404“无归因数据”。从`results_curve_backup_20261125`先恢复job400并验证2377只，再恢复其余263条；仅补归因键，不改收益/summary，可恢复缺失归0。浏览器与399/400/404指标复核通过，现有`tests/test_gui_saas.py`102 passed；无重跑、无代码改动、未commit/push。
+
+2026-11-25 MACD(3,10,16)金叉全期全量完成：冒烟1554通过，全量1555 completed/error=null；5201只、933229笔，总收益+5.3483%、上证+88.6712%、超额−83.3229%、回撤−26.0495%、胜率34.5602%，约157.91分钟。run `20261125T104006148811`，公网/8081曲线同源；未做死叉，证据`.tmp/macd-3-10-16-backtest/`。
+
+2026-11-25 MACD(3,10,16)三列已全历史入库并接入既有日更：validate失败0，独立计算校对通过，全量5866/5866失败0，最新日DIF/DEA/HIST各5567非空。QRE注册表/NL目录/SaaS元数据与公网API已部署，66项测试通过；证据`.tmp/macd-3-10-16-20261125/`，未commit/push。
+
 2026-11-25 收益口径修复已部署并全量迁移：四大基准2009年各244日经Tushare补齐并由新浪/中证官方校对；策略主指标/曲线/区间卡/重播统一为预留初始资金账户口径，个股首末权益同源。job340三处均14.7074%，同区间上证91.3642%、超额−76.6568%。307 passed/14 skipped；全部270个正式full回测迁移错配0、118/118公开CF通过，其余15条非full不适用。生产备份表`results_curve_backup_20261125`1435行；代码`6d08f8d`已commit/push。
 
 2026-11-25 公开结果页顶部重复SSR摘要卡已按人工反馈删除；SEO四项指标并入正式结果原`#metric-strip`，策略名复用`#brief-text`，底部下载区不变。相关113 passed/14 skipped，公网job399与8081重新部署并核验，证据`.tmp/public-download-20261125/`，ECS回滚`/tmp/qre-deploy-20261125T042204Z.bak`，未commit/push。

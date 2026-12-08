@@ -1,5 +1,41 @@
 # Review Report
 
+## 2026-12-08 小批量经典策略生产滚动自审
+
+- Review Status：PASS，无Required Fixes。冻结日行情缺失时跳过该日并从下一有效bar续跑，不伪造行情或信号；正常冻结日路径不变。
+- 21 passed/1 skipped；真实301458单股19行续跑成功，CF-001/003重试各21行、CF-044 21行、CF-399 6行均生产回写并公网核验。
+- 回滚`/tmp/qre-deploy-20261208T081707Z.bak`；未commit/push。
+
+## 2026-12-08 保存股票池日更自动刷新自审
+
+- Review Status：PASS，无Required Fixes。仅复用既有worker token接口和轻量stock_pool队列，不新增第二套筛选/权限路径。
+- 3项测试通过；dry-run无POST，真实接口enqueued=0/jobs=[]。systemd verify通过，钩子只在panel成功后执行。
+- 本机drop-in`saved-pools.conf`已生效；ECS脚本回滚`/tmp/qre-deploy-20261208T081249Z.bak`。未commit/push。
+
+## 2026-12-08 本地视频制作数据包自审
+
+- Review Status：PASS，无Required Fixes。源产物只读，精选复制且非空目录拒绝覆盖；不包含request、日志、连接信息或内部路径。
+- 3项测试覆盖嵌套/平铺定位、清单与个股文件、覆盖保护；真实Job400生成29文件、3只个股、3.7MB，`video_package.json`指标与源一致。
+- 使用`scripts/video_package.py --job-id 400 --symbols ...`即可复现；未跑回测，未commit/push。
+
+## 2026-12-08 经典策略持续净值滚动器自审
+
+- Review Status：PASS，无Required Fixes。Run ID+策略内容校验取代展示名硬匹配；summary/chart_data标量Run ID回退与嵌套目录均覆盖回归。
+- 真实验证依次发现缺Run ID和嵌套目录两处阻塞并修复；滚动聚合同步当前预留初始资金账户，避免新旧收益口径分裂。
+- 相关34 passed/1 skipped；5股完整引擎对账1 passed（207.65s）。真实CF-399单股滚动至11-23成功，组合权益734042992.12、1316持仓，未推送生产。回滚`/tmp/qre-deploy-20261208T073411Z.bak`与`/tmp/qre-deploy-20261208T074659Z.bak`；未commit/push。
+
+## 2026-12-08 CF实际结果区间修正自审
+
+- Review Status：PASS，无Required Fixes。改动仅showcase区间字段来源与静态CF索引；收益、交易、超额和权限不变。
+- 修复前测试明确RED（返回请求起点2026-01-01而非实际2025-06-26），修复后showcase相关13 passed；118项快照扫描误标由3项归0。
+- ECS已部署，公网279/280/281均显示2025-06-26～2026-10-30，正常job399仍为2009-01-05～2026-11-20。回滚`/tmp/qre-deploy-20261208T072834Z.bak`；未commit/push。
+
+## 2026-11-25 MACD(3,10,16)因子自审
+
+- Review Status：PASS，无Required Fixes。配置只新增一组close MACD，未改既有因子算法；全量计划和目标三列一致。
+- 单股独立值对账与全量5866/5866失败0通过，最新日三列各5567非空；公网API三项可见，日更timer enabled/active。66项相关测试通过。
+- indicators全套75+2项中两项为既有statistics旧baseline断言失败，与MACD无关；通用audit另有历史NULL报告，新列缺列0/缺行0。未commit/push。
+
 ## 2026-11-25 收益口径统一自审
 
 - Review Status：PASS（已完成范围），无Required Fixes。新曲线与初始资金账本严格勾稽；无净值行、晚上市、最后净值日、shared_cash逐点累计均有回归。个股原为首末权益同源，无需另造公式。
