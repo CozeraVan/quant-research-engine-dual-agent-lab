@@ -1,3 +1,5 @@
+2026-12-08 缺因子闭环扩展至多参数：factor_admin支持嵌套params，worker支持MACD参数/别名规范化、已存在列直接验收并跳过sample后的重复全量。10项状态测试通过；真实队列10项已满足，3项保留人工，未执行全量回填。回滚`/tmp/qre-deploy-20261208T143939Z.bak`与`/tmp/qre-deploy-20261208T144237Z.bak`，未commit/push。
+
 2026-12-08 历史收益曲线全量治理完成：指定run 20261116T080756936506顶部/曲线恢复19.3519%与超额7.3106%；16条异常全部离线勾稽并备份迁移。新增审计脚本与shared模式/NaN兼容修复，最终本地291条与生产1436条指标/曲线/超额不一致均0。证据`.tmp/return-curve-audit-all-20261208.json`与`.tmp/production-return-audit-20261208.json`。
 
 2026-12-08 全118经典策略滚动完成：21:53 ExecMainStatus=0，最终公网126/126均有tracking，滚动失败0；实时日志`.tmp/full118-roll-resumed-final-20261208.log`。网络重试与last_daily早退生效。

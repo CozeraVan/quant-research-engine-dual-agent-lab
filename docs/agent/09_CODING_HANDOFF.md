@@ -1,5 +1,10 @@
 # Coding Handoff
 
+## 2026-12-08 多参数缺因子闭环
+
+- `factor_admin.append_factor_entry/start_factor_job`新增params；`factor_request_worker.normalize_request`处理MACD参数/别名，查询去schema，待确认先验收。
+- 10 passed；真实队列10项满足3项人工，无全量回填。回滚`/tmp/qre-deploy-20261208T143939Z.bak`与`/tmp/qre-deploy-20261208T144237Z.bak`，未commit/push。
+
 ## 2026-12-08 历史收益曲线全量治理
 
 - `migrate_initial_capital_curve`新增is_shared_mode/clean_nonfinite；`audit_return_curve_consistency.py`新增终端与超额审计。

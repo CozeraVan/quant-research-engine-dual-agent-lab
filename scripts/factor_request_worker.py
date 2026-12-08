@@ -46,6 +46,24 @@ def save_queue_atomic(path: Path, entries: list[dict[str, Any]]) -> None:
     temporary.replace(path)
 
 
+def normalize_request(entry: dict[str, Any]) -> dict[str, Any]:
+    normalized = dict(entry)
+    if normalized.get("indicator") != "macd":
+        return normalized
+    raw = normalized.get("params")
+    if not isinstance(raw, dict):
+        return normalized
+    values = [raw["fast"], raw["slow"], raw["signal"]]
+    normalized["params"] = [values]
+    expected = str(normalized.get("expected_column") or "")
+    prefix, separator, suffix = expected.partition("_12_26_9")
+    aliases = {"macd_dif": "macd", "macd_dea": "macds", "macd_signal": "macds", "macd_hist": "macdh"}
+    canonical = aliases.get(prefix, prefix)
+    if separator:
+        normalized["expected_column"] = f"{canonical}_12_26_9"
+    return normalized
+
+
 def process_once(
     entries: list[dict[str, Any]],
     *,
@@ -64,6 +82,9 @@ def process_once(
             active["error"] = "关联因子任务不存在"
             return {"action": "failed", "job_id": job_id}
         status = job.get("status")
+        if active.get("expected_column") in column_lookup(active.get("expected_table", "")):
+            counts = recheck_fulfillment(entries, column_lookup, checked_at=_now_iso())
+            return {"action": "fulfilled", **counts}
         if status == "awaiting_execute_confirmation":
             confirm_job(job_id)
             active["status"] = "backfill_running"
@@ -78,16 +99,29 @@ def process_once(
         return {"action": "running", "job_id": job_id, "status": status}
 
     candidates = [item for item in entries if item.get("status") == "pending"]
-    pending = next((item for item in candidates if item.get("period") is not None), None)
+    pending = next(
+        (item for item in candidates if item.get("period") is not None or item.get("params")), None,
+    )
     if pending is None:
         if candidates:
             return {"action": "manual_required", "reason": "多参数/默认参数须走现有factor-admin链"}
         return {"action": "idle"}
+    normalized = normalize_request(pending)
+    if normalized.get("expected_column") != pending.get("expected_column"):
+        pending["expected_column"] = normalized["expected_column"]
+    pending["params"] = normalized.get("params")
+    if pending.get("expected_column") in column_lookup(pending.get("expected_table", "")):
+        counts = recheck_fulfillment(entries, column_lookup, checked_at=_now_iso())
+        return {"action": "fulfilled", **counts}
     job = start_job(
-        name=pending["indicator"],
-        column=pending.get("source") or "close",
-        periods=[int(pending["period"])],
+        name=normalized["indicator"],
+        column=normalized.get("source") or "close",
+        periods=[int(normalized["period"])] if normalized.get("period") is not None else [],
+        params=normalized.get("params"),
     )
+    if normalized.get("expected_column") != pending.get("expected_column"):
+        pending["expected_column"] = normalized["expected_column"]
+    pending["params"] = normalized.get("params")
     pending["status"] = "sample_running"
     pending["job_id"] = str(job["job_id"])
     pending["started_at"] = _now_iso()
@@ -102,7 +136,7 @@ def run_once(queue_path: Path = DEFAULT_QUEUE_PATH) -> dict[str, Any]:
         get_job=get_job,
         start_job=start_factor_job,
         confirm_job=confirm_execute,
-        column_lookup=lambda table: set(tables.get(table, [])),
+        column_lookup=lambda table: set(tables.get(table.removeprefix("factors."), [])),
     )
     save_queue_atomic(queue_path, entries)
     return result

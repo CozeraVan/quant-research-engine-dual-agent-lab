@@ -1341,3 +1341,18 @@ def test_timer_units_includes_minute_ingest():
     units = {u["unit"]: u for u in admin.TIMER_UNITS}
     assert "minute-csv-ingest.timer" in units
     assert units["minute-csv-ingest.timer"]["service"] == "minute-csv-ingest.service"
+
+
+def test_append_factor_entry_supports_nested_params(tmp_path):
+    import yaml
+    from quant_research_engine.gui.factor_admin import append_factor_entry
+
+    config = tmp_path / "factors.yaml"
+    config.write_text(
+        "factors:\n  - name: macd\n    category: momentum\n    column: close\n    params:\n      - [12, 26, 9]\n",
+        encoding="utf-8",
+    )
+    append_factor_entry(config, name="macd", column="close", periods=[], params=[[6, 13, 5]])
+    entries = yaml.safe_load(config.read_text(encoding="utf-8"))["factors"]
+    assert entries[-1]["params"] == [[6, 13, 5]]
+    assert "periods" not in entries[-1]

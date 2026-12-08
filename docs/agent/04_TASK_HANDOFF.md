@@ -1,5 +1,10 @@
 # Task Handoff
 
+## 2026-12-08 多参数缺因子闭环（已部署）
+
+- factor_admin支持嵌套params；worker支持MACD参数/别名规范化、schema表名映射、已存在列直接验收，sample待确认前也先检查避免重复全量。
+- 10项状态测试通过；真实队列10项已满足，3项保留人工，未执行全量回填。回滚`/tmp/qre-deploy-20261208T143939Z.bak`与`/tmp/qre-deploy-20261208T144237Z.bak`，未commit/push。
+
 ## 2026-12-08 历史收益曲线全量治理（DONE）
 
 - 指定run 20261116T080756936506顶部与曲线已统一19.3519%/超额7.3106%；另13条终点异常与3条缺列全部离线验证后迁移，原文件备份`.tmp/curve-original-20261116T080756936506/`与`.tmp/curve-migration-batch16-backup/`。

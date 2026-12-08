@@ -1,5 +1,11 @@
 # Implementation Brief
 
+## 2026-12-08 多参数缺因子闭环
+
+1. factor_admin支持嵌套params并保留periods兼容；worker对MACD参数顺序和dif/dea/signal/hist别名规范化。
+2. 表名去schema后查询，已存在列直接验收；sample待确认前再次检查，禁止重复全量回填。
+3. 用合成状态与真实队列验证，不执行不必要的全量回填。
+
 ## 2026-12-08 历史收益曲线全量治理
 
 1. 用既有迁移脚本离线重建异常run，终点必须与strategy_total_return严格勾稽，备份后替换；不重跑交易。

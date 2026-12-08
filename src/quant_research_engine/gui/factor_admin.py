@@ -109,6 +109,7 @@ def append_factor_entry(
     name: str,
     column: str,
     periods: list[int],
+    params: list[Any] | None = None,
     now: datetime | None = None,
 ) -> Path:
     """备份 factors.yaml 并追加新 entry（跟随文件现有 YAML 风格）。返回备份路径。"""
@@ -119,12 +120,17 @@ def append_factor_entry(
     backup_path = config_path.with_suffix(config_path.suffix + f".bak-{stamp}")
     shutil.copy2(config_path, backup_path)
 
-    periods_text = ", ".join(str(p) for p in periods)
+    if params is not None:
+        params_text = yaml.safe_dump(params, default_flow_style=True, sort_keys=False).strip()
+        parameter_block = f"    params: {params_text}\n"
+    else:
+        periods_text = ", ".join(str(p) for p in periods)
+        parameter_block = f"    periods: [{periods_text}]\n"
     block = (
         f"\n  - name: {name}\n"
         f"    category: {category}\n"
         f"    column: {column}\n"
-        f"    periods: [{periods_text}]\n"
+        f"{parameter_block}"
     )
     with config_path.open("a", encoding="utf-8") as fh:
         fh.write(block)
@@ -212,7 +218,8 @@ def start_factor_job(
     *,
     name: str,
     column: str,
-    periods: list[int],
+    periods: list[int] | None = None,
+    params: list[Any] | None = None,
     repo: Path | None = None,
     step_runner: Callable[[list[str], Path, Path], int] | None = None,
 ) -> dict[str, Any]:
@@ -233,19 +240,23 @@ def start_factor_job(
         "job_id": job_id,
         "name": name,
         "column": column,
-        "periods": periods,
+        "periods": periods or [],
         "repo": str(repo),
         "status": "running",
         "step": "backup",
         "error": None,
         "created_at": _now_iso(),
     }
+    if params is not None:
+        record["params"] = params
     _write_status(job_dir, record)
 
     backup_path: Path | None = None
     try:
-        backup_path = append_factor_entry(config_path, name=name, column=column, periods=periods)
-        _append_log(job_dir, f"已备份 {config_path} -> {backup_path}\n追加 entry: name={name} column={column} periods={periods}\n")
+        backup_path = append_factor_entry(
+            config_path, name=name, column=column, periods=periods or [], params=params,
+        )
+        _append_log(job_dir, f"已备份 {config_path} -> {backup_path}\n追加 entry: name={name} column={column} periods={periods} params={params}\n")
     except Exception as exc:
         record["status"] = "failed"
         record["error"] = f"写入因子配置失败：{exc}"

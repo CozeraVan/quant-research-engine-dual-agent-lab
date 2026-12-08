@@ -1,5 +1,10 @@
 # Review Report
 
+## 2026-12-08 多参数缺因子闭环自审
+
+- Review Status：PASS，无Required Fixes。嵌套params与MACD别名统一，已存在列不重跑；多参数默认/空参数仍保留人工。
+- 10项测试通过；真实队列10项满足3项人工，无全量回填。未commit/push。
+
 ## 2026-12-08 历史收益曲线全量治理自审
 
 - Review Status：PASS，无Required Fixes。所有迁移先离线勾稽并备份，交易未重跑；shared/NaN兼容测试通过。

@@ -116,3 +116,48 @@ def test_manual_only_entry_does_not_block_next_eligible_request():
     assert result["action"] == "sample_started"
     assert entries[0]["status"] == "pending"
     assert entries[1]["status"] == "sample_running"
+
+
+def test_macd_params_are_normalized_and_alias_rechecked():
+    entries = [entry(
+        indicator="macd", period=None,
+        params={"fast": 12, "slow": 26, "signal": 9},
+        expected_column="macd_signal_12_26_9",
+    )]
+    calls = []
+    result = worker.process_once(
+        entries,
+        get_job=lambda _: None,
+        start_job=lambda **kwargs: calls.append(kwargs) or {"job_id": "job-macd"},
+        confirm_job=lambda _: None,
+        column_lookup=lambda _: set(),
+    )
+    assert result["action"] == "sample_started"
+    assert calls[0]["params"] == [[12, 26, 9]]
+    assert entries[0]["expected_column"] == "macds_12_26_9"
+
+
+def test_existing_column_is_fulfilled_without_backfill():
+    entries = [entry()]
+    result = worker.process_once(
+        entries,
+        get_job=lambda _: None,
+        start_job=lambda **kwargs: (_ for _ in ()).throw(AssertionError("must not backfill")),
+        confirm_job=lambda _: None,
+        column_lookup=lambda _: {"ema_250"},
+    )
+    assert result["action"] == "fulfilled"
+    assert entries[0]["status"] == "fulfilled"
+
+
+def test_awaiting_confirmation_with_existing_column_does_not_backfill():
+    entries = [entry(status="sample_running", job_id="job-1")]
+    result = worker.process_once(
+        entries,
+        get_job=lambda _: {"status": "awaiting_execute_confirmation"},
+        start_job=lambda **kwargs: None,
+        confirm_job=lambda _: (_ for _ in ()).throw(AssertionError("must not confirm")),
+        column_lookup=lambda _: {"ema_250"},
+    )
+    assert result["action"] == "fulfilled"
+    assert entries[0]["status"] == "fulfilled"
