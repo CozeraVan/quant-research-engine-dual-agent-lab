@@ -1,7 +1,7 @@
 # QRE 经典策略展示页增量日更滚动器（QRE-SAAS-SHOWCASE 阶段二）
 #
-# 冻结基线 job（74/58/66）全市场全期回测之后，每个交易日只算「当日组合
-# 日收益」推送 ECS showcase_daily 表（交集口径，与基线曲线连贯；幂等
+# 冻结的全市场全期回测基线之后，每个交易日只算「当日组合日收益」并推送
+# ECS showcase_daily 表（预留初始资金账户口径，与基线曲线连贯；幂等
 # upsert，重跑安全）。详见 scripts/showcase_roller.py 文件头。
 #
 # 机密在 /etc/qre-saas-worker.env（与 qre-saas-worker 同文件，0600）：

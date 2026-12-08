@@ -10,7 +10,7 @@
   窗口的行情+因子，信号用引擎同一 evaluate_expression_signal 求值；
 - 逐日推进严格复刻 SingleSymbolBacktestEngine 的行处理顺序与费用模型
   （T 日收盘出信号 → T+1 开盘价成交，佣金/印花税/过户费同 AShareMarketProfile）；
-- 组合日收益用 faf9629 的「交集口径」（昨∩今在市股票），与冻结基线曲线连贯；
+- 组合日收益用「预留初始资金账户口径」：固定基线宇宙，无新 bar 账户沿用最近权益，与冻结基线曲线连贯；
 - 推送幂等（ECS 端 ON CONFLICT upsert；本地只送 last_daily 之后的行）。
 
 机密（QRE_SAAS_BASE_URL / QRE_WORKER_TOKEN）从 /etc/qre-saas-worker.env
@@ -141,6 +141,8 @@ class FreezeState:
     freeze_date: pd.Timestamp
     states: dict[str, SymbolState]
     equity_at_freeze: dict[str, float]
+    symbols: set[str]
+    portfolio_total_equity: float
 
 
 def _read_csv(path: Path) -> pd.DataFrame:
@@ -157,7 +159,8 @@ def resolve_run_dir(job: dict[str, Any], runs_root: Path = RUNS_ROOT) -> Path:
 
     `run_id` 来自 worker 回传的 `summary.run_id`（由 `/api/worker/showcase/jobs`
     透出）；不再使用 job_id → run_id 硬编码表，避免旧 job 删除后滚动器失效。
-    `strategy.yaml` 的 `experiment.name` 仍须与 ECS 下发的 `strategy_name` 一致。
+    ECS 同时下发策略 YAML 时，忽略展示用 `experiment.name` 后逐字段校验策略内容；
+    旧调用未提供 YAML 时才回退到名称精确校验。
     """
     run_id = str(job.get("run_id") or "").strip()
     if not run_id:
@@ -171,16 +174,33 @@ def resolve_run_dir(job: dict[str, Any], runs_root: Path = RUNS_ROOT) -> Path:
         raise RuntimeError(f"基线 run 缺少 strategy.yaml: {run_dir}")
     import yaml as _yaml
 
-    name = str((_yaml.safe_load(yaml_path.read_text(encoding="utf-8")) or {})
-               .get("experiment", {}).get("name", ""))
-    if name != str(job.get("strategy_name") or ""):
-        raise RuntimeError(
-            f"job {job.get('job_id')} 映射校验失败：run {run_id} experiment.name={name!r} "
-            f"!= ECS strategy_name={job.get('strategy_name')!r}"
-        )
+    local_doc = _yaml.safe_load(yaml_path.read_text(encoding="utf-8")) or {}
+    remote_yaml = str(job.get("yaml") or "").strip()
+    if remote_yaml:
+        remote_doc = _yaml.safe_load(remote_yaml) or {}
+
+        def without_display_name(document: dict[str, Any]) -> dict[str, Any]:
+            normalized = dict(document)
+            experiment = dict(normalized.get("experiment") or {})
+            experiment.pop("name", None)
+            normalized["experiment"] = experiment
+            return normalized
+
+        if without_display_name(local_doc) != without_display_name(remote_doc):
+            raise RuntimeError(f"job {job.get('job_id')} 策略内容校验失败：run {run_id} 与 ECS YAML 不一致")
+    else:
+        name = str(local_doc.get("experiment", {}).get("name", ""))
+        if name != str(job.get("strategy_name") or ""):
+            raise RuntimeError(
+                f"job {job.get('job_id')} 映射校验失败：run {run_id} experiment.name={name!r} "
+                f"!= ECS strategy_name={job.get('strategy_name')!r}"
+            )
     artifacts = run_dir / "artifacts"
     if not artifacts.is_dir():
         raise RuntimeError(f"基线 run 缺少 artifacts/: {run_dir}")
+    nested = artifacts / run_id
+    if (nested / "equity_curve.csv").is_file():
+        return nested
     return artifacts
 
 
@@ -200,10 +220,12 @@ def reconstruct_states(artifacts_dir: Path) -> FreezeState:
 
     states: dict[str, SymbolState] = {}
     equity_at_freeze: dict[str, float] = {}
+    symbols: set[str] = set()
     for child in sorted(artifacts_dir.iterdir()):
         if not child.is_dir() or child.name.startswith("_"):
             continue
         symbol = child.name
+        symbols.add(symbol)
         curve = _read_csv(child / "equity_curve.csv")
         if curve.empty:
             continue  # 基线窗口无 bar 的股票（新股占位目录）
@@ -256,7 +278,13 @@ def reconstruct_states(artifacts_dir: Path) -> FreezeState:
             bars_held=bars_held,
             pending_sell=pending_sell,
         )
-    return FreezeState(freeze_date=freeze_date, states=states, equity_at_freeze=equity_at_freeze)
+    return FreezeState(
+        freeze_date=freeze_date,
+        states=states,
+        equity_at_freeze=equity_at_freeze,
+        symbols=symbols,
+        portfolio_total_equity=float(portfolio_curve.iloc[-1]["total_equity"]),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -318,9 +346,9 @@ def roll_symbol(
 ) -> list[RolledDay]:
     """从冻结点状态（或新股零状态）逐 bar 推进到窗口末。
 
-    ``working`` 为装配器输出的该股 frame（含信号求值所需的全部历史上下文行，
-    且必须覆盖 state.state_date 当日行；新股则为其全部早期 bar）。
-    行处理顺序/费用/校验与 SingleSymbolBacktestEngine.run 逐语句对应。
+    ``working`` 为装配器输出的该股 frame（含信号求值所需的全部历史上下文行）。
+    正常应覆盖 state.state_date；若后续行情修订删除冻结日，则只从下一有效
+    bar 续跑，不虚构冻结日信号。行处理顺序/费用/校验与引擎逐语句对应。
     """
     if params.trailing_stop_pct is not None:
         raise NotImplementedError("trailing_stop 滚动暂不支持（showcase 三 job 均未启用）")
@@ -342,6 +370,7 @@ def roll_symbol(
         working["exit_signal"] = evaluate_expression_signal(working, params.exit_signal)
     n_rows = len(working)
 
+    missing_freeze_bar = False
     if state is None or state.fresh:
         start_idx = 0
         cash = params.initial_cash
@@ -352,16 +381,22 @@ def roll_symbol(
         pending_sell_reason: str | None = None
     else:
         matches = working.index[working["trade_date"] == state.state_date]
-        if len(matches) == 0:
-            raise RuntimeError(
-                f"{state.symbol} 冻结日 {state.state_date.date()} 行不在装配窗口内"
-            )
-        start_idx = int(matches[0])
+        missing_freeze_bar = len(matches) == 0
+        if missing_freeze_bar:
+            working = working.loc[working["trade_date"] > state.state_date].reset_index(drop=True)
+            if working.empty:
+                return []
+            n_rows = len(working)
+            start_idx = 0
+        else:
+            start_idx = int(matches[0])
         cash = state.cash
         quantity = state.quantity
         entry_pos = (start_idx - state.bars_held) if quantity > 0 else None
         entry_price = state.entry_price if quantity > 0 else None
-        pending_sell_index = start_idx + 1 if state.pending_sell else None
+        pending_sell_index = (
+            (0 if missing_freeze_bar else start_idx + 1) if state.pending_sell else None
+        )
         pending_sell_reason = "exit_signal" if state.pending_sell else None
 
     pending_buy_index: int | None = None
@@ -404,7 +439,7 @@ def roll_symbol(
         row = working.iloc[index]
         trade_date = row["trade_date"]
 
-        if index == start_idx and state is not None and not state.fresh:
+        if index == start_idx and state is not None and not state.fresh and not missing_freeze_bar:
             # 冻结日行：状态已是该日收盘后结果，只补做「末日信号调度」——
             # 全期回测在此日为止（index+1 == len），未调度的入场/出场信号
             # 在延展窗口中等价于调度到下一 bar。持仓期出场若应在冻结日触发，
@@ -528,19 +563,19 @@ def roll_symbol(
 
 
 # ---------------------------------------------------------------------------
-# 组合级聚合（faf9629 交集口径）
+# 组合级聚合（预留初始资金账户口径）
 # ---------------------------------------------------------------------------
 
 
 def aggregate_portfolio(
     new_rows: dict[str, list[RolledDay]],
-    equity_at_freeze: dict[str, float],
+    freeze: FreezeState,
+    initial_cash: float,
 ) -> list[dict[str, Any]]:
-    """把每股新推进的日记录聚合成组合级逐日行（交集口径日收益）。
+    """聚合为与全期引擎一致的预留初始资金账户净值。
 
-    首日的前一全局交易日 = 冻结日，分母取自基线产物中冻结日当日在市股票
-    的权益；之后各日的前一全局交易日为上一个有行日期。当日新进入股票
-    （新股/复牌）自带资金进入总和但不贡献当日收益。
+    没有当日新 bar 的账户沿用最近权益；尚未上市账户以 initial_cash 计现金。
+    新出现账户同时进入前后期权益，不会被误认为当日新增收益。
     """
     by_date: dict[pd.Timestamp, dict[str, RolledDay]] = {}
     for symbol, days in new_rows.items():
@@ -549,35 +584,42 @@ def aggregate_portfolio(
     if not by_date:
         return []
 
+    equities = {symbol: state.total_equity for symbol, state in freeze.states.items()}
+    cash_values = {symbol: state.cash for symbol, state in freeze.states.items()}
+    quantities = {symbol: state.quantity for symbol, state in freeze.states.items()}
+    market_values = {
+        symbol: state.total_equity - state.cash for symbol, state in freeze.states.items()
+    }
+    for symbol in freeze.symbols - equities.keys():
+        equities[symbol] = initial_cash
+        cash_values[symbol] = initial_cash
+        quantities[symbol] = 0
+        market_values[symbol] = 0.0
+
     rows: list[dict[str, Any]] = []
-    prev_equity: dict[str, float] = dict(equity_at_freeze)
+    previous_total = freeze.portfolio_total_equity
     for trade_date in sorted(by_date):
         today = by_date[trade_date]
-        total_equity = sum(d.total_equity for d in today.values())
-        cash = sum(d.cash for d in today.values())
-        market_value = sum(d.market_value for d in today.values())
-        n_positions = sum(1 for d in today.values() if d.quantity > 0)
-        n_entries = sum(d.entries for d in today.values())
-        n_exits = sum(d.exits for d in today.values())
-        numerator = 0.0
-        denominator = 0.0
         for symbol, day in today.items():
-            prev = prev_equity.get(symbol)
-            if prev is not None:
-                numerator += day.total_equity
-                denominator += prev
-        daily_return = (numerator / denominator - 1.0) if denominator > 0 else None
+            if symbol not in equities:
+                previous_total += initial_cash
+            equities[symbol] = day.total_equity
+            cash_values[symbol] = day.cash
+            quantities[symbol] = day.quantity
+            market_values[symbol] = day.market_value
+        total_equity = sum(equities.values())
+        daily_return = total_equity / previous_total - 1.0 if previous_total > 0 else 0.0
         rows.append({
             "trade_date": trade_date.date().isoformat(),
-            "daily_return": daily_return if daily_return is not None else 0.0,
+            "daily_return": daily_return,
             "equity": total_equity,
-            "cash": cash,
-            "market_value": market_value,
-            "n_positions": n_positions,
-            "n_entries": n_entries,
-            "n_exits": n_exits,
+            "cash": sum(cash_values.values()),
+            "market_value": sum(market_values.values()),
+            "n_positions": sum(quantity > 0 for quantity in quantities.values()),
+            "n_entries": sum(day.entries for day in today.values()),
+            "n_exits": sum(day.exits for day in today.values()),
         })
-        prev_equity = {symbol: day.total_equity for symbol, day in today.items()}
+        previous_total = total_equity
     return rows
 
 
@@ -705,8 +747,9 @@ def roll_job(
 
     if symbols is None:
         active = _symbols_with_new_bars(store, freeze.freeze_date.date(), target_date)
-        # 待处理股票 = 冻结窗口后有新 bar 的（含新股）；其余股票不可能有新行
-        symbols = sorted(active)
+        # 固定基线宇宙：冻结后新上市股票不能带着新增初始资金中途计入，
+        # 否则组合权益跳变且与冻结总收益口径断裂。
+        symbols = sorted(active & freeze.symbols)
     new_rows: dict[str, list[RolledDay]] = {}
     n_fresh = 0
     for pos, symbol in enumerate(symbols, 1):
@@ -741,7 +784,7 @@ def roll_job(
         if pos % 500 == 0:
             log(f"  job {job_id}: {pos}/{len(symbols)} 股已处理")
 
-    rows = aggregate_portfolio(new_rows, freeze.equity_at_freeze)
+    rows = aggregate_portfolio(new_rows, freeze, roll_params.initial_cash)
     pending_rows = [r for r in rows if last_daily_date is None or r["trade_date"] > last_daily_date.isoformat()]
     diag = {
         "job_id": job_id,
@@ -787,7 +830,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # 与 worker/CLI 基线执行同一构造路径：显式 market_db_url，price_basis 取
     # 默认 "qfq"（表内现存的原始价按原样读取，不做 ×adj_factor 复权）。
-    # 冻结基线 job 74/58/66 即此口径（产物成交价为原始价），必须保持一致。
+    # 冻结基线产物即此口径（成交价为原始价），必须保持一致。
     db_url = os.environ.get("QRE_MARKET_DB_URL")
     if not db_url:
         print("缺少 QRE_MARKET_DB_URL（/etc/qre-saas-worker.env）", file=sys.stderr)

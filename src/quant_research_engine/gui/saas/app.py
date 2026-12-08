@@ -1807,7 +1807,8 @@ def create_saas_app() -> Flask:
                 items.append({
                     "job_id": row["job_id"], "title": row["title"], "subtitle": row["subtitle"],
                     "strategy_name": row["strategy_name"],
-                    "date_start": params.get("start"), "date_end": params.get("end"),
+                    "date_start": summary.get("date_start") or params.get("start"),
+                    "date_end": summary.get("date_end") or params.get("end"),
                     "total_return": total_return, "excess_return": metrics.get("excess_return"),
                     "max_drawdown": summary.get("max_drawdown"), "win_rate": summary.get("win_rate"),
                     "total_trade_count": summary.get("total_trade_count"),
@@ -4264,7 +4265,8 @@ def create_saas_app() -> Flask:
                 text(
                     "SELECT sc.job_id, sc.title, s.yaml, s.name AS strategy_name, j.params, "
                     "(SELECT max(d.trade_date) FROM showcase_daily d WHERE d.job_id = sc.job_id) AS last_daily, "
-                    "r.summary ->> 'run_id' AS run_id "
+                    "COALESCE(NULLIF(r.summary ->> 'run_id', ''), "
+                    "NULLIF(r.chart_data ->> 'run_id', '')) AS run_id "
                     "FROM showcase sc "
                     "JOIN jobs j ON j.id = sc.job_id "
                     "JOIN strategies s ON s.id = j.strategy_id "

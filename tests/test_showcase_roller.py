@@ -237,6 +237,16 @@ class TestRollSymbolEquivalence:
         closes = [10, 9, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
         _assert_roll_matches_engine(closes, 5)
 
+    def test_missing_freeze_bar_resumes_at_next_available_bar(self) -> None:
+        frame = _make_frame([10, 11, 12, 13, 14])
+        state = sr.SymbolState(
+            symbol="000001.SZ", state_date=pd.Timestamp("2025-06-03"),
+            cash=100_000.0, quantity=0, total_equity=100_000.0,
+            entry_date=None, entry_price=None, bars_held=0, pending_sell=False,
+        )
+        days = sr.roll_symbol(state, frame.iloc[3:].copy(), ROLL_PARAMS, AShareMarketProfile())
+        assert [day.trade_date for day in days] == list(frame.iloc[3:]["trade_date"])
+
     def test_empty_window(self) -> None:
         frame = _make_frame([10, 11, 12])
         params = ROLL_PARAMS
@@ -253,12 +263,18 @@ class TestRollSymbolEquivalence:
 
 
 # ---------------------------------------------------------------------------
-# 组合聚合（交集口径）
+# 组合聚合（预留初始资金账户口径）
 # ---------------------------------------------------------------------------
 
 
 class TestAggregatePortfolio:
-    def test_intersection_return_and_injection(self) -> None:
+    @staticmethod
+    def _state(symbol, equity, quantity=0):
+        return sr.SymbolState(symbol=symbol, state_date=pd.Timestamp("2025-06-02"),
+                              cash=equity, quantity=quantity, total_equity=equity,
+                              entry_date=None, entry_price=None, bars_held=0, pending_sell=False)
+
+    def test_reserved_capital_carries_suspensions_and_new_accounts(self) -> None:
         d1, d2, d3 = pd.Timestamp("2025-06-03"), pd.Timestamp("2025-06-04"), pd.Timestamp("2025-06-05")
 
         def day(ts, eq, qty=0, entries=0, exits=0):
@@ -268,20 +284,24 @@ class TestAggregatePortfolio:
 
         new_rows = {
             "A": [day(d1, 101.0), day(d2, 102.0), day(d3, 103.0)],
-            "B": [day(d1, 201.0), day(d3, 204.0)],  # d2 缺席（停牌）
-            "C": [day(d2, 300.0), day(d3, 303.0)],  # d2 新股注入
+            "B": [day(d1, 201.0), day(d3, 204.0)],
+            "C": [day(d2, 300.0), day(d3, 303.0)],
+            "D": [day(d2, 300.0), day(d3, 303.0)],
         }
-        equity_at_freeze = {"A": 100.0, "B": 200.0}
-        rows = sr.aggregate_portfolio(new_rows, equity_at_freeze)
+        freeze = sr.FreezeState(
+            freeze_date=pd.Timestamp("2025-06-02"),
+            states={"A": self._state("A", 100.0), "B": self._state("B", 200.0)},
+            equity_at_freeze={"A": 100.0, "B": 200.0},
+            symbols={"A", "B", "C"}, portfolio_total_equity=600.0,
+        )
+        rows = sr.aggregate_portfolio(new_rows, freeze, initial_cash=300.0)
         assert [r["trade_date"] for r in rows] == ["2025-06-03", "2025-06-04", "2025-06-05"]
-        # d1: A+B 均在市（冻结日有权益）
-        assert rows[0]["daily_return"] == pytest.approx((101 + 201) / (100 + 200) - 1)
-        assert rows[0]["equity"] == pytest.approx(302.0)
-        # d2: 交集仅 A（B 缺席、C 新注入）；C 的 300 进总额不贡献收益
-        assert rows[1]["daily_return"] == pytest.approx(102 / 101 - 1)
-        assert rows[1]["equity"] == pytest.approx(402.0)
-        # d3: 当日在市 A/B/C；与 d2 的交集只有 A/C（B 在 d2 无行）
-        assert rows[2]["daily_return"] == pytest.approx((103 + 303) / (102 + 300) - 1)
+        assert rows[0]["daily_return"] == pytest.approx(2 / 600)
+        assert rows[0]["equity"] == pytest.approx(602.0)
+        assert rows[1]["daily_return"] == pytest.approx(1 / 902)
+        assert rows[1]["equity"] == pytest.approx(903.0)
+        assert rows[2]["daily_return"] == pytest.approx(10 / 903)
+        assert rows[2]["equity"] == pytest.approx(913.0)
         assert rows[2]["n_positions"] == 0
 
     def test_counts(self) -> None:
@@ -292,7 +312,13 @@ class TestAggregatePortfolio:
             "B": [sr.RolledDay(d1, cash=20.0, quantity=0, market_value=0.0,
                                total_equity=20.0, exits=1)],
         }
-        rows = sr.aggregate_portfolio(new_rows, {"A": 10.0, "B": 20.0})
+        freeze = sr.FreezeState(
+            freeze_date=pd.Timestamp("2025-06-02"),
+            states={"A": self._state("A", 10.0), "B": self._state("B", 20.0)},
+            equity_at_freeze={"A": 10.0, "B": 20.0}, symbols={"A", "B"},
+            portfolio_total_equity=30.0,
+        )
+        rows = sr.aggregate_portfolio(new_rows, freeze, initial_cash=100_000.0)
         assert rows[0]["n_positions"] == 1
         assert rows[0]["n_entries"] == 1
         assert rows[0]["n_exits"] == 1
@@ -318,6 +344,14 @@ class TestResolveRunDir:
         job = {"job_id": 123, "run_id": "run-123", "strategy_name": "exp_123"}
         assert sr.resolve_run_dir(job, runs_root=tmp_path) == artifacts
 
+    def test_resolves_nested_run_output_dir(self, tmp_path: Path) -> None:
+        artifacts = self._make_run(tmp_path, "run-123", "exp_123")
+        nested = artifacts / "run-123"
+        nested.mkdir()
+        (nested / "equity_curve.csv").write_text("trade_date\n2026-01-01\n", encoding="utf-8")
+        job = {"job_id": 123, "run_id": "run-123", "strategy_name": "exp_123"}
+        assert sr.resolve_run_dir(job, runs_root=tmp_path) == nested
+
     def test_missing_run_id_raises(self, tmp_path: Path) -> None:
         with pytest.raises(RuntimeError, match="run_id"):
             sr.resolve_run_dir(
@@ -327,6 +361,21 @@ class TestResolveRunDir:
         self._make_run(tmp_path, "run-123", "exp_123")
         job = {"job_id": 123, "run_id": "run-123", "strategy_name": "other"}
         with pytest.raises(RuntimeError, match="映射校验失败"):
+            sr.resolve_run_dir(job, runs_root=tmp_path)
+
+    def test_cf_display_name_allowed_when_strategy_content_matches(self, tmp_path: Path) -> None:
+        artifacts = self._make_run(tmp_path, "run-123", "actual_strategy")
+        yaml_text = (tmp_path / "run-123" / "strategy.yaml").read_text(encoding="utf-8")
+        job = {"job_id": 123, "run_id": "run-123",
+               "strategy_name": "CF-001_display_name", "yaml": yaml_text}
+        assert sr.resolve_run_dir(job, runs_root=tmp_path) == artifacts
+
+    def test_remote_strategy_content_mismatch_raises(self, tmp_path: Path) -> None:
+        self._make_run(tmp_path, "run-123", "actual_strategy")
+        job = {"job_id": 123, "run_id": "run-123",
+               "strategy_name": "CF-001_display_name",
+               "yaml": "experiment:\n  name: actual_strategy\nholding:\n  max_holding_days: 99\n"}
+        with pytest.raises(RuntimeError, match="策略内容校验失败"):
             sr.resolve_run_dir(job, runs_root=tmp_path)
 
 
@@ -389,7 +438,7 @@ class TestParams:
 E2E_ENABLED = os.environ.get("QRE_SHOWCASE_ROLLER_E2E") == "1"
 E2E_DB_URL = "postgresql+psycopg://van:211589@127.0.0.1:5432/tushare_data"
 E2E_CODES = ["000001.SZ", "600519.SH", "000002.SZ", "300750.SZ", "000063.SZ"]
-JOB74_YAML = Path("/home/van/qre-outputs/gui-console/runs/20261019T033313476861/strategy.yaml")
+BASELINE_YAML = Path("/home/van/qre-outputs/gui-console/runs/20261121T155135222010/strategy.yaml")
 
 
 @pytest.mark.skipif(not E2E_ENABLED, reason="等价性测试需 QRE_SHOWCASE_ROLLER_E2E=1 与本机 PG")
@@ -411,10 +460,10 @@ class TestEngineEquivalenceE2E:
         assert proc.returncode == 0, f"CLI 失败: {proc.stderr[-2000:]}"
 
     def test_roll_equals_full_engine(self, tmp_path: Path) -> None:
-        assert JOB74_YAML.is_file(), "job74 基线 strategy.yaml 不存在"
+        assert BASELINE_YAML.is_file(), "基线 strategy.yaml 不存在"
         dir_a, dir_b = tmp_path / "A", tmp_path / "B"
-        self._run_cli(JOB74_YAML, "2025-01-01", "2025-08-29", dir_a)
-        self._run_cli(JOB74_YAML, "2025-01-01", "2025-05-30", dir_b)
+        self._run_cli(BASELINE_YAML, "2025-01-01", "2025-08-29", dir_a)
+        self._run_cli(BASELINE_YAML, "2025-01-01", "2025-05-30", dir_b)
 
         os.environ["QRE_PRICE_BASIS"] = "raw"
         os.environ["QRE_MARKET_DB_URL"] = E2E_DB_URL
@@ -427,9 +476,9 @@ class TestEngineEquivalenceE2E:
         job = {
             "job_id": 74,
             "strategy_name": "wizard_ema_5_20261019",
-            "yaml": JOB74_YAML.read_text(encoding="utf-8"),
+            "yaml": BASELINE_YAML.read_text(encoding="utf-8"),
             "params": {
-                "mode": "batch", "initial_cash": 100000, "max_holding_days": 0,
+                "mode": "batch", "initial_cash": 100000, "max_holding_days": None,
                 "entry_price": "open", "exit_price": "open",
                 "profile_overrides": {
                     "commission_rate": 0.0003, "min_commission": 5,
@@ -472,7 +521,7 @@ class TestEngineEquivalenceE2E:
             from quant_research_engine.data.assembler import ResearchFrameAssembler
             from quant_research_engine.strategies.spec import StrategySpec
 
-            spec = StrategySpec.from_yaml(JOB74_YAML)
+            spec = StrategySpec.from_yaml(BASELINE_YAML)
             state = sr.reconstruct_states(dir_b).states.get(symbol)
             params, market_fields, _, profile = sr.build_roll_params(job)
             frame = ResearchFrameAssembler(store).build(

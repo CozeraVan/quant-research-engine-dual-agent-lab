@@ -1269,7 +1269,8 @@ class TestShowcase:
         client.post(f"/api/worker/jobs/{job_id}/result/meta",
                     json={"worker_id": "w1",
                           "summary": {"strategy_total_return": 0.2, "win_rate": 0.5,
-                                      "max_drawdown": -0.1, "total_trade_count": 5},
+                                      "max_drawdown": -0.1, "total_trade_count": 5,
+                                      "date_start": "2025-06-26", "date_end": "2026-02-27"},
                           "chart_data": chart, "data_until": "2026-02-27", "files": []},
                     headers=WORKER_HEADERS)
         return job_id
@@ -1298,6 +1299,9 @@ class TestShowcase:
         assert it["total_return"] == 0.2 and it["excess_return"] == 0.05
         assert it["max_drawdown"] == -0.1 and it["win_rate"] == 0.5
         assert it["total_trade_count"] == 5 and it["data_until"] == "2026-02-27"
+        # 因子覆盖较短时展示真实结果区间，不得把请求区间冒充实际全期。
+        assert it["date_start"] == "2025-06-26"
+        assert it["date_end"] == "2026-02-27"
 
     def test_readonly_access(self, client, app):
         job_id = self._completed_job(client)
@@ -1501,6 +1505,21 @@ class TestShowcaseDailyAndConsole:
                           json={"rows": [{"trade_date": "2026-13-01", "daily_return": 0.01}]},
                           headers=WORKER_HEADERS)
         assert bad.status_code == 400
+
+    def test_worker_pulls_run_id_from_chart_when_summary_lost_it(self, client, app):
+        from sqlalchemy import text
+
+        from quant_research_engine.gui.saas.app import _get_engine
+
+        job_id = self._completed_job(client)
+        self._pin(app, job_id)
+        with _get_engine(app).begin() as conn:
+            conn.execute(text(
+                "UPDATE results SET summary = summary - 'run_id', "
+                "chart_data = chart_data || CAST(:patch AS jsonb) WHERE job_id = :id"
+            ), {"patch": '{"run_id":"run-from-chart"}', "id": job_id})
+        jobs = client.get("/api/worker/showcase/jobs", headers=WORKER_HEADERS).get_json()["jobs"]
+        assert jobs[0]["run_id"] == "run-from-chart"
 
     def test_console_crud(self, client, app):
         job_id = self._completed_job(client)
