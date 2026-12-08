@@ -1392,6 +1392,21 @@ class TestShowcaseSeo:
         assert 'class="result-action-buttons"' in download
         assert "class=\"opt\"" not in download and "--faint" not in download
 
+    def test_public_job_has_dataset_json_ld_with_actual_period(self, client, app):
+        job_id = self._public_job(client, app)
+        html = client.get(f"/saas/jobs/{job_id}").get_data(as_text=True)
+        raw = html.split('<script type="application/ld+json">', 1)[1].split('</script>', 1)[0]
+        data = json.loads(raw)
+        assert data["@type"] == "Dataset"
+        assert data["temporalCoverage"] == "2025-06-26/2026-02-27"
+        assert data["url"].endswith(f"/saas/jobs/{job_id}")
+        assert {item["encodingFormat"] for item in data["distribution"]} == {
+            "application/json", "text/csv",
+        }
+        private_id = TestShowcase._completed_job(self, client)
+        private_html = client.get(f"/saas/jobs/{private_id}").get_data(as_text=True)
+        assert 'type="application/ld+json"' not in private_html
+
     def test_sitemap_contains_only_public_result_urls(self, client, app):
         public_id = self._public_job(client, app)
         private_id = TestShowcase._completed_job(self, client)

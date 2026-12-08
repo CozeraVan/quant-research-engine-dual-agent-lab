@@ -1,5 +1,11 @@
 # Implementation Brief
 
+## 2026-12-08 公开回测Dataset结构化数据
+
+1. 仅showcase公开结果输出`application/ld+json` Dataset，包含真实区间、免费访问、JSON/CSV下载和核心指标，不含用户/会话。
+2. `_result_seo`同showcase改为summary实际起止日优先，params仅回退，消除CF-044～046 SEO区间漂移。
+3. TDD校验JSON-LD解析、实际区间和私有页不输出；部署后解析399/279并核对私有370，权限不变。
+
 ## 2026-12-08 保存股票池日更自动刷新
 
 1. 新增`refresh_saved_stock_pools.py`，复用worker token通道调用既有`refresh-all`，限制1～500并支持dry-run，不绕过配额/归属。

@@ -1,5 +1,11 @@
 # Task Handoff
 
+## 2026-12-08 公开回测Dataset结构化数据（已部署，待人工验收）
+
+- 公开结果新增Schema.org Dataset JSON-LD，含真实区间、核心指标及JSON/CSV下载；私有结果不输出。
+- `_result_seo`改读summary实际区间，params仅回退，与showcase口径一致。
+- 41 passed/14 skipped；公网399/279解析通过，370无JSON-LD。回滚`/tmp/qre-deploy-20261208T082944Z.bak`，未commit/push。
+
 ## 2026-12-08 本轮功能包提交基线
 
 - QRE push完成：`ce93c52`、`00109b0`、`af307cb`、`9512691`、`946d4ff`；indicators GitHub push完成：`c963d5c`。

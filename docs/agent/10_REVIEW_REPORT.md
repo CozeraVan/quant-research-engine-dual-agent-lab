@@ -1,5 +1,11 @@
 # Review Report
 
+## 2026-12-08 公开回测Dataset结构化数据自审
+
+- Review Status：PASS，无Required Fixes。JSON-LD仅由showcase白名单驱动，无私有数据或第二套权限路径；下载复用现有URL。
+- 41 passed/14 skipped；公网399与279均可解析Dataset，279真实区间为2025-06-26～2026-10-30，370无JSON-LD。
+- 回滚`/tmp/qre-deploy-20261208T082944Z.bak`，未commit/push。
+
 ## 2026-12-08 小批量经典策略生产滚动自审
 
 - Review Status：PASS，无Required Fixes。冻结日行情缺失时跳过该日并从下一有效bar续跑，不伪造行情或信号；正常冻结日路径不变。

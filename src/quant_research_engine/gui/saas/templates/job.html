@@ -7,6 +7,7 @@
 {% block og_description %}总收益{{ seo_result.total_return }}，超额收益{{ seo_result.excess_return }}，最大回撤{{ seo_result.max_drawdown }}。{% endblock %}
 {% endif %}
 {% block body %}
+{% if seo_result %}<script type="application/ld+json">{{ seo_result.json_ld | tojson }}</script>{% endif %}
 <div class="container">
   <h1>回测结果 <span class="opt">任务 #{{ job_id }}</span></h1>
   <p class="brief-line" style="font-size:15.5px;color:var(--ink);margin:12px 0 16px">📄 <span id="brief-text">{% if seo_result %}策略：{{ seo_result.strategy_name }}{% else %}加载中…{% endif %}</span></p>

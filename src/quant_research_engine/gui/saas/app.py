@@ -1857,24 +1857,53 @@ def create_saas_app() -> Flask:
     def saas_factor_request_page() -> str:
         return render_template("factor_request.html")
 
-    def _result_seo(row: Any) -> dict[str, Any]:
+    def _result_seo(row: Any, job_id: int) -> dict[str, Any]:
         """公开job的服务端正文；只放白名单摘要，不含用户或会话信息。"""
         summary = row["result_summary"] or {}
         metrics = (row["result_chart_data"] or {}).get("metrics") or {}
         params = row["params"] or {}
+        date_start = summary.get("date_start") or params.get("start")
+        date_end = summary.get("date_end") or params.get("end")
 
         def pct(value: Any) -> str:
             return f"{value:+.2%}" if isinstance(value, (int, float)) else "—"
 
+        page_url = f"https://www.aguhuice.com/saas/jobs/{job_id}"
+        description = (
+            f"{row['strategy_name']}历史回测：总收益{pct(summary.get('strategy_total_return'))}，"
+            f"超额收益{pct(metrics.get('excess_return'))}，"
+            f"最大回撤{pct(summary.get('max_drawdown'))}，胜率{pct(summary.get('win_rate'))}。"
+        )
         return {
             "strategy_name": row["strategy_name"],
-            "date_start": params.get("start"), "date_end": params.get("end"),
+            "date_start": date_start, "date_end": date_end,
             "data_until": _jsonable(row["result_data_until"]),
             "total_return": pct(summary.get("strategy_total_return")),
             "excess_return": pct(metrics.get("excess_return")),
             "max_drawdown": pct(summary.get("max_drawdown")),
             "win_rate": pct(summary.get("win_rate")),
             "total_trade_count": summary.get("total_trade_count") or 0,
+            "json_ld": {
+                "@context": "https://schema.org",
+                "@type": "Dataset",
+                "name": f"{row['strategy_name']} 回测结果",
+                "description": description,
+                "url": page_url,
+                "identifier": str(job_id),
+                "temporalCoverage": f"{date_start}/{date_end}",
+                "isAccessibleForFree": True,
+                "creator": {"@type": "Organization", "name": "A股回测台"},
+                "variableMeasured": [
+                    "strategy_total_return", "excess_return", "max_drawdown",
+                    "win_rate", "total_trade_count",
+                ],
+                "distribution": [
+                    {"@type": "DataDownload", "encodingFormat": "application/json",
+                     "contentUrl": f"{page_url}/report.json"},
+                    {"@type": "DataDownload", "encodingFormat": "text/csv",
+                     "contentUrl": f"{page_url}/report.csv"},
+                ],
+            },
         }
 
     @app.get("/saas/jobs/<int:job_id>")
@@ -1883,7 +1912,7 @@ def create_saas_app() -> Flask:
         if (app.config.get("SAAS_DB_URL") or os.environ.get("SAAS_DB_URL")) and _is_showcase_job(job_id):
             row, err = _require_completed_result(job_id)
             if err is None and _public_readonly_kind() == "showcase":
-                seo_result = _result_seo(row)
+                seo_result = _result_seo(row, job_id)
         return render_template("job.html", job_id=job_id, seo_result=seo_result)
 
     @app.get("/saas/jobs/<int:job_id>/report.json")

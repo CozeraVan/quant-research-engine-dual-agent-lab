@@ -1,5 +1,10 @@
 # Coding Handoff
 
+## 2026-12-08 公开回测Dataset结构化数据
+
+- `_result_seo(row, job_id)`新增Schema.org Dataset字典，job模板以`tojson`输出；日期改summary优先。
+- 41 passed/14 skipped；公网399/279 JSON-LD解析及370无输出通过。回滚`/tmp/qre-deploy-20261208T082944Z.bak`，未commit/push。
+
 ## 2026-12-08 小批量经典策略生产滚动
 
 - `roll_symbol`新增missing_freeze_bar分支：过滤至冻结日后有效bar，首日正常估值/交易，不执行虚构冻结日调度；pending sell从0号有效bar执行。

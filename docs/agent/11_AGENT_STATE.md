@@ -19,6 +19,10 @@ This file is the source of truth for single-agent workflow recovery.
 > 32 项远期/挂起任务（来自 §7、§8 N1–N4、§11.4/§11.7 与 19/20/21/22 专项文档）。
 > 只报 A–E 会让用户误以为「挂起任务又不见了」——已因此被质疑多次，禁止再犯。
 
+### 2026-12-08 公开回测Dataset结构化数据（已部署，待人工验收）
+
+- showcase输出Dataset JSON-LD与实际区间，私有页不输出；41 passed/14 skipped，公网399/279解析通过、370无输出。回滚`/tmp/qre-deploy-20261208T082944Z.bak`，未commit/push。
+
 ### 2026-12-08 本轮功能包提交基线（DONE）
 
 - QRE已提交并push：`ce93c52`因子目录、`00109b0`缠伦/结果写入、`af307cb`CF区间与滚动器、`9512691`股票池日更、`946d4ff`视频数据包。
