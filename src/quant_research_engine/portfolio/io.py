@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -204,6 +205,28 @@ def write_shared_cash_result(
     return paths
 
 
+class _LazyEquityCurves(Mapping):
+    """Read-on-demand ``symbol -> equity_curve`` mapping.
+
+    Streaming batch results keep each symbol's equity curve on disk. Building
+    the full dict up front materialises every curve at once (~2.8GB at
+    full-market scale) and keeps it alive for the whole write pass; consumers
+    only iterate symbol by symbol, so they can read one curve at a time.
+    """
+
+    def __init__(self, results: Mapping[str, Any]):
+        self._results = results
+
+    def __getitem__(self, symbol: str) -> pd.DataFrame:
+        return self._results[symbol].equity_curve
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._results)
+
+    def __len__(self) -> int:
+        return len(self._results)
+
+
 def write_batch_result(
     result: BatchBacktestResult,
     output_dir: str | Path,
@@ -229,7 +252,7 @@ def write_batch_result(
         json.dumps(_json_ready_summary(result.summary_metrics), ensure_ascii=False, indent=2, sort_keys=True),
         encoding="utf-8",
     )
-    equity_curves = {symbol: single_result.equity_curve for symbol, single_result in result.results.items()}
+    equity_curves = _LazyEquityCurves(result.results)
     for window in ("M", "Q", "Y"):
         summarize_batch_window_summary(equity_curves, window=window).to_csv(
             paths[f"window_summary_{window}"],

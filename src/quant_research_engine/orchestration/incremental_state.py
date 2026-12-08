@@ -32,7 +32,8 @@ class SymbolState:
     order executes at the first bar strictly after that date (per-symbol bar
     series). Storing the trigger rather than the execution date lets a
     pending scheduled at the last known bar survive until the execution bar
-    appears in a later window.
+    appears in a later window. Structural stop/target prices are additive;
+    old expression-strategy checkpoints simply leave them null.
     """
 
     cash: float
@@ -45,6 +46,8 @@ class SymbolState:
     pending_buy_date: date | None = None
     pending_sell_date: date | None = None
     pending_sell_reason: str | None = None
+    structural_stop_price: float | None = None
+    structural_take_profit_price: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -58,6 +61,8 @@ class SymbolState:
             "pending_buy_date": self.pending_buy_date.isoformat() if self.pending_buy_date else None,
             "pending_sell_date": self.pending_sell_date.isoformat() if self.pending_sell_date else None,
             "pending_sell_reason": self.pending_sell_reason,
+            "structural_stop_price": self.structural_stop_price,
+            "structural_take_profit_price": self.structural_take_profit_price,
         }
 
     @classmethod
@@ -78,6 +83,8 @@ class SymbolState:
             pending_buy_date=_parse_date(payload.get("pending_buy_date")),
             pending_sell_date=_parse_date(payload.get("pending_sell_date")),
             pending_sell_reason=payload.get("pending_sell_reason"),
+            structural_stop_price=payload.get("structural_stop_price"),
+            structural_take_profit_price=payload.get("structural_take_profit_price"),
         )
 
 

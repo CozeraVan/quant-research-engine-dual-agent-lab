@@ -194,7 +194,7 @@ def test_finalize_smoke_completed_writes_metrics(tmp_path):
     summary = {"metrics": {
         "total_trade_count": 7,
         "strategy_total_return": 0.05,
-        "excess_return_vs_buy_hold": 0.01,
+        "excess_return_vs_benchmark": 0.01,
         "max_drawdown": -0.02,
         "unrelated": 1,
     }}
@@ -205,7 +205,7 @@ def test_finalize_smoke_completed_writes_metrics(tmp_path):
     assert smoke["metrics"] == {
         "total_trade_count": 7,
         "strategy_total_return": 0.05,
-        "excess_return_vs_buy_hold": 0.01,
+        "excess_return_vs_benchmark": 0.01,
         "max_drawdown": -0.02,
     }
     # 再次冒烟（running）不应残留上次的 error/metrics 之外的脏数据
@@ -234,7 +234,7 @@ def test_engine_finalize_hook_writes_sidecar(monkeypatch, tmp_path):
 
     def fake_cli(cmd, stdout_path, stderr_path):
         stdout_path.write_text(
-            "trades=3\ntotal_return=0.05\nexcess_return_vs_buy_hold=0.01\nmax_drawdown=-0.02\n",
+            "trades=3\ntotal_return=0.05\nexcess_return_vs_benchmark=0.01\nmax_drawdown=-0.02\n",
             encoding="utf-8",
         )
 
@@ -245,7 +245,7 @@ def test_engine_finalize_hook_writes_sidecar(monkeypatch, tmp_path):
     assert smoke["status"] == "completed"
     assert smoke["metrics"]["total_trade_count"] == 3.0
     assert smoke["metrics"]["strategy_total_return"] == 0.05
-    assert smoke["metrics"]["excess_return_vs_buy_hold"] == 0.01
+    assert smoke["metrics"]["excess_return_vs_benchmark"] == 0.01
     assert smoke["metrics"]["max_drawdown"] == -0.02
     assert smoke["finished_at"]
 
@@ -561,7 +561,7 @@ def _gate_summary(trades=50, excess=0.02):
     return {"metrics": {
         "total_trade_count": trades,
         "strategy_total_return": 0.10,
-        "excess_return_vs_buy_hold": excess,
+        "excess_return_vs_benchmark": excess,
         "max_drawdown": -0.05,
         "unrelated": 1,
     }}
@@ -580,7 +580,7 @@ def test_finalize_promotion_gate_passed(tmp_path):
     assert gate["metrics"] == {
         "total_trade_count": 50,
         "strategy_total_return": 0.10,
-        "excess_return_vs_buy_hold": 0.02,
+        "excess_return_vs_benchmark": 0.02,
         "max_drawdown": -0.05,
     }
     assert "error" not in gate and gate["evaluated_at"]
@@ -653,7 +653,7 @@ def test_engine_finalize_hook_writes_gate(monkeypatch, tmp_path):
 
     def fake_cli(cmd, stdout_path, stderr_path):
         stdout_path.write_text(
-            "trades=50\ntotal_return=0.10\nexcess_return_vs_buy_hold=0.02\nmax_drawdown=-0.05\n",
+            "trades=50\ntotal_return=0.10\nexcess_return_vs_benchmark=0.02\nmax_drawdown=-0.05\n",
             encoding="utf-8",
         )
 

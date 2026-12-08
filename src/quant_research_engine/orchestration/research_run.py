@@ -385,6 +385,7 @@ def _run_batch_chunked(
                 stop_loss_pct=stop_loss,
                 take_profit_pct=take_profit,
                 trailing_stop_pct=trailing_stop,
+                chanlun_config=spec.chanlun,
             ),
         )
         all_results.update(chunk_result.results)
@@ -464,6 +465,8 @@ def _run_backtest(
     run_id: str | None = None,
 ) -> tuple[str, dict[str, Path]]:
     """Run backtest. Returns (status, paths_dict)."""
+    if spec.strategy_type == "chanlun_structure" and request.backtest_mode == "shared":
+        raise ValueError("chanlun_structure 首版仅支持 batch 独立资金回测，不支持 shared")
     effective_run_id = run_id or request.run_id
     market_profile = (
         __import__("quant_research_engine.config.loader", fromlist=["load_market_profile"]).load_market_profile(
@@ -552,6 +555,7 @@ def _run_backtest(
             stop_loss_pct=stop_loss,
             take_profit_pct=take_profit,
             trailing_stop_pct=trailing_stop,
+            chanlun_config=spec.chanlun,
         )
         result = BatchBacktestEngine(market_profile).run(frame, batch_req)
         if request.benchmark_table and request.benchmark_code:
@@ -799,8 +803,8 @@ def run_research_run(request: ResearchRunRequest) -> ResearchRunResult:
         else:
             spec = StrategySpec.from_yaml(request.strategy_path)
 
-        # Stage 2: Evaluation
-        if not request.skip_eval:
+        # Stage 2: 结构信号不是静态表达式，跳过表达式 IC/分位评估，直接做组合回测。
+        if not request.skip_eval and spec.strategy_type != "chanlun_structure":
             t0 = time.perf_counter()
             if shareable:
                 status, eval_result = _run_eval(store, spec, request, frame=_shared_frame())

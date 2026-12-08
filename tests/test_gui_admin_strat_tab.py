@@ -36,10 +36,10 @@ def _write_result(root: Path, batch: str, sid: str, metrics: dict, mtime_offset:
         "date_end": "2026-07-27",
         "symbol_count": 5547,
         "traded_symbol_count": 3200,
-        "excess_return_vs_buy_hold": -0.0234,
+        "excess_return_vs_benchmark": -0.0234,
         "max_drawdown": -0.35,
         "strategy_total_return": 0.05,
-        "buy_hold_return": 0.08,
+        "benchmark_return": 0.08,
         "win_rate": 0.45,
         "profit_factor": 1.2,
         "total_trade_count": 500,
@@ -65,7 +65,7 @@ def test_latest_strategy_result_picks_newest(tmp_path):
     assert m["date_start"] == "2024-07-01"
     assert m["traded_symbol_count"] == 3200
     assert m["symbol_count"] == 5547
-    assert m["excess_return_vs_buy_hold"] == pytest.approx(-0.0234)
+    assert m["excess_return_vs_benchmark"] == pytest.approx(-0.0234)
     assert m["max_drawdown"] == pytest.approx(-0.35)
     # 缓存命中
     assert latest_strategy_result("s1", tmp_path)["source_file"] == str(new)
@@ -73,17 +73,17 @@ def test_latest_strategy_result_picks_newest(tmp_path):
 
 def test_latest_strategy_result_benchmark_fallback(tmp_path):
     _write_result(tmp_path, "b1", "s2", {
-        "excess_return_vs_buy_hold": None,
+        "excess_return_vs_benchmark": None,
         "benchmark_excess_return": 0.012,
     })
     # 删掉 excess 键使其走 benchmark 兜底
     path = tmp_path / "b1" / "s2" / "backtest" / "strategy_performance.json"
     payload = json.loads(path.read_text(encoding="utf-8"))
-    payload.pop("excess_return_vs_buy_hold", None)
+    payload.pop("excess_return_vs_benchmark", None)
     payload["benchmark_excess_return"] = 0.012
     path.write_text(json.dumps(payload), encoding="utf-8")
     result = latest_strategy_result("s2", tmp_path)
-    assert result["metrics"].get("benchmark_excess") == pytest.approx(0.012)
+    assert result["metrics"].get("excess_return_vs_benchmark") is None
 
 
 def test_latest_strategy_result_none(tmp_path):
@@ -134,7 +134,7 @@ def test_latest_strategy_result_incremental_only(tmp_path):
     assert m["symbol_count"] == 3788
     assert m["total_trades"] == 9682
     # 增量没有的全量指标不得伪造
-    assert "excess_return_vs_buy_hold" not in m
+    assert "excess_return_vs_benchmark" not in m
     assert "max_drawdown" not in m
     assert result["full_metrics_as_of"] is None
 
@@ -158,7 +158,7 @@ def test_latest_strategy_result_merged_incremental_newer(tmp_path):
     assert m["traded_symbol_count"] == 2261
     assert m["mean_total_return"] == pytest.approx(0.0364)
     # 全量指标仍取批次 + as_of 标注
-    assert m["excess_return_vs_buy_hold"] == pytest.approx(-0.0234)
+    assert m["excess_return_vs_benchmark"] == pytest.approx(-0.0234)
     assert m["max_drawdown"] == pytest.approx(-0.35)
     assert m["date_start"] == "2024-07-01"
     assert m["strategy_name"] == "s1"

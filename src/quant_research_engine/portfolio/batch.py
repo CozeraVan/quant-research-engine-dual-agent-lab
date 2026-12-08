@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 import pandas as pd
 
@@ -42,6 +43,7 @@ class BatchBacktestRequest:
     stop_loss_pct: float | None = None
     take_profit_pct: float | None = None
     trailing_stop_pct: float | None = None
+    chanlun_config: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -59,7 +61,8 @@ class BatchBacktestEngine:
 
     def run(self, frame: pd.DataFrame, request: BatchBacktestRequest) -> BatchBacktestResult:
         self._validate_request(request)
-        if request.engine_impl == "vectorized":
+        if request.engine_impl == "vectorized" or request.chanlun_config is not None:
+            # 结构策略只有事件向量实现；普通策略的 engine_impl 行为不变。
             return self._run_vectorized(frame, request)
         if request.position_sizing != "full_compound":
             raise ValueError("position_sizing other than 'full_compound' requires engine_impl='vectorized'")
@@ -128,6 +131,7 @@ class BatchBacktestEngine:
                 stop_loss_pct=request.stop_loss_pct,
                 take_profit_pct=request.take_profit_pct,
                 trailing_stop_pct=request.trailing_stop_pct,
+                chanlun_config=request.chanlun_config,
             )
             if sub is None:
                 single_result = empty_single_symbol_result(single_request)

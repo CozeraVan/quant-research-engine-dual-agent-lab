@@ -1105,18 +1105,22 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             profile_ref = args.market_profile or spec.market_profile
             market_profile = _resolve_market_profile(profile_ref)
-            result = SingleSymbolBacktestEngine(market_profile).run(
-                frame,
-                SingleSymbolBacktestRequest(
-                    symbol=args.symbol,
-                    initial_cash=args.initial_cash,
-                    entry_signal=spec.signal_expression,
-                    exit_signal=spec.exit_signal_expression,
-                    holding_days=spec.holding_days,
+            single_request = SingleSymbolBacktestRequest(
+                symbol=args.symbol,
+                initial_cash=args.initial_cash,
+                entry_signal=spec.signal_expression,
+                exit_signal=spec.exit_signal_expression,
+                holding_days=spec.holding_days,
                 entry_price_column=spec.entry_price or "open",
                 exit_price_column=spec.exit_price,
-                ),
+                chanlun_config=spec.chanlun,
             )
+            if spec.strategy_type == "chanlun_structure":
+                from quant_research_engine.portfolio.single_symbol_vectorized import SingleSymbolVectorizedEngine
+
+                result = SingleSymbolVectorizedEngine(market_profile).run(frame, single_request)
+            else:
+                result = SingleSymbolBacktestEngine(market_profile).run(frame, single_request)
         except Exception as exc:
             print(str(exc), file=__import__("sys").stderr)
             return 2
@@ -1185,6 +1189,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 entry_price_column=spec.entry_price or "open",
                 exit_price_column=spec.exit_price,
                 summary_metadata_columns=args.group_by,
+                chanlun_config=spec.chanlun,
             )
 
             def _build_frame(ts_codes: Any) -> Any:

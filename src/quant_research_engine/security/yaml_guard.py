@@ -47,6 +47,8 @@ _SECTION_KEYS: dict[str, frozenset[str]] = {
     "portfolio": frozenset({"weight_model", "score_column", "volatility_column", "rebalance_interval_days"}),
     "universe": frozenset({"exclude_st", "exclude_suspended", "exclude_risk_warning",
                            "min_listing_days", "min_amount"}),
+    "chanlun": frozenset({"scan_bars", "min_bi_bars", "pivot_bi_count", "divergence_area_ratio",
+                          "b1_price_tolerance", "b2_atr_tolerance", "risk_level"}),
 }
 
 # 行情列名白名单（stock_daily 可暴露给表达式的列）
@@ -262,6 +264,10 @@ def validate_strategy_yaml(
     for section, body in raw.items():
         if body is None and section in _TOP_LEVEL_KEYS:
             continue  # 空节（如 `holding:`）= 缺省，与下游 raw.get(section) or {} 口径一致
+        if section == "strategy_type":
+            if body not in {"expression", "chanlun_structure"}:
+                issues.append("strategy_type 只允许 expression/chanlun_structure")
+            continue
         if section not in _SECTION_KEYS or not isinstance(body, dict):
             if not isinstance(body, dict) and section in _TOP_LEVEL_KEYS:
                 issues.append(f"{section} 节必须是映射")
@@ -269,6 +275,15 @@ def validate_strategy_yaml(
         for key in body:
             if not isinstance(key, str) or key.startswith("_") or key not in _SECTION_KEYS[section]:
                 issues.append(f"{section} 节未知键: {key!r}")
+
+    is_chanlun = raw.get("strategy_type") == "chanlun_structure"
+    if is_chanlun:
+        try:
+            from quant_research_engine.strategies.chanlun import ChanLunConfig
+
+            ChanLunConfig(**dict(raw.get("chanlun") or {}))
+        except (TypeError, ValueError) as exc:
+            issues.append(f"chanlun 参数错误: {exc}")
 
     # experiment.name
     experiment = raw.get("experiment") or {}
@@ -306,9 +321,9 @@ def validate_strategy_yaml(
                 else:
                     names.add(logical)
 
-    # signal.entry / exit → AST 白名单
+    # signal.entry / exit → AST 白名单；结构策略由内部状态机产生信号。
     signal = raw.get("signal") or {}
-    if isinstance(signal, dict):
+    if isinstance(signal, dict) and not is_chanlun:
         entry = signal.get("entry")
         if not isinstance(entry, str) or not entry.strip():
             issues.append("signal.entry 缺失或非字符串")

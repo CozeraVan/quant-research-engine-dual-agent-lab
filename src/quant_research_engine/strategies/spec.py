@@ -31,6 +31,8 @@ class StrategySpec:
     exclude_risk_warning: bool = False
     min_listing_days: int | None = None
     min_amount: float | None = None
+    strategy_type: str = "expression"
+    chanlun: dict[str, Any] | None = None
     market_profile: str | None = None
     entry_price: str | None = None
     exit_price: str | None = None
@@ -65,12 +67,26 @@ class StrategySpec:
             universe = {}
         if not isinstance(universe, dict):
             raise ValueError("universe section must be a mapping when provided")
-
         execution = raw.get("execution", {})
         if execution is None:
             execution = {}
         if not isinstance(execution, dict):
             raise ValueError("execution section must be a mapping when provided")
+
+        strategy_type = str(raw.get("strategy_type") or "expression")
+        if strategy_type not in {"expression", "chanlun_structure"}:
+            raise ValueError(f"Unsupported strategy_type: {strategy_type!r}")
+        chanlun = raw.get("chanlun")
+        if strategy_type == "chanlun_structure":
+            if not isinstance(chanlun, dict):
+                raise ValueError("chanlun section must be a mapping for chanlun_structure")
+            from quant_research_engine.strategies.chanlun import ChanLunConfig
+
+            ChanLunConfig(**dict(chanlun))  # fail fast on invalid structural parameters
+            if "entry" in signal or "exit" in signal:
+                raise ValueError("chanlun_structure generates signals internally; omit signal.entry/exit")
+        elif chanlun is not None:
+            raise ValueError("chanlun section requires strategy_type: chanlun_structure")
 
         factor_fields_raw = data.get("factor_fields", {})
         if not isinstance(factor_fields_raw, dict):
@@ -86,7 +102,7 @@ class StrategySpec:
 
         return cls(
             name=str(experiment.get("name", "unnamed_experiment")),
-            signal_expression=str(signal["entry"]),
+            signal_expression=("" if strategy_type == "chanlun_structure" else str(signal["entry"])),
             exit_signal_expression=_optional_str(signal, "exit"),
             market_fields=market_fields,
             factor_fields=[
@@ -110,6 +126,8 @@ class StrategySpec:
             exclude_risk_warning=bool(universe.get("exclude_risk_warning", False)),
             min_listing_days=_optional_int(universe, "min_listing_days"),
             min_amount=_optional_float(universe, "min_amount"),
+            strategy_type=strategy_type,
+            chanlun=dict(chanlun) if isinstance(chanlun, dict) else None,
             market_profile=_optional_str(experiment, "market_profile"),
             entry_price=_optional_str(execution, "entry_price"),
             exit_price=_optional_str(execution, "exit_price"),

@@ -122,7 +122,7 @@ class TestCreateJobNormalizeCodes:
     def _create(self, client, codes):
         return client.post(
             "/api/saas/jobs",
-            json={"yaml": "signal:\n  entry: 'true'\n", "kind": "full",
+            json={"yaml": "signal:\n  entry: 'true'\n", "kind": "smoke",
                   "params": {"codes": codes}, "name": "t"},
             headers={"X-User-Id": "1"},
         )
@@ -151,7 +151,7 @@ def _complete_job_with_chart(client, chart_data):
     """创建会员任务并以旧单包协议直接置 completed（带 chart_data）。"""
     resp = client.post(
         "/api/saas/jobs",
-        json={"yaml": "signal:\n  entry: 'true'\n", "kind": "full",
+        json={"yaml": "signal:\n  entry: 'true'\n", "kind": "smoke",
               "params": {"codes": ["000001"]}, "name": "t"},
         headers={"X-User-Id": "1"},
     )
@@ -184,7 +184,7 @@ class TestSymbolDetailFromUpload:
             "factor_basis": "qfq_anchor_v1",
             "summary": {"ts_code": "000001.SZ", "name": "平安银行", "total_pnl": 123.4,
                         "trades": 2, "avg_ret": 0.01, "win_rate": 0.5, "percentile": 0.1,
-                        "bench_ret": 0.02, "total_ret_pct": 0.03},
+                        "benchmark_return": 0.02, "excess_return": 0.01, "total_ret_pct": 0.03},
             "trades": [{"entry_date": "2026-01-05", "exit_date": "2026-01-10"}],
             "orders": [{"trade_date": "2026-01-05", "side": "buy", "price": 10.0}],
             "failed_orders": [],
@@ -258,7 +258,7 @@ class TestSymbolDetailDataUntil:
             {"ts_code": "000001.SZ", "total_pnl": 1.0}]}]}}}
         resp = client.post(
             "/api/saas/jobs",
-            json={"yaml": "signal:\n  entry: 'true'\n", "kind": "full",
+            json={"yaml": "signal:\n  entry: 'true'\n", "kind": "smoke",
                   "params": {"codes": ["000001"]}, "name": "t"},
             headers={"X-User-Id": "1"},
         )
@@ -286,7 +286,7 @@ class TestSymbolDetailDataUntil:
         chart_data = {"tag_analysis": {"layers": {}}}
         resp = client.post(
             "/api/saas/jobs",
-            json={"yaml": "signal:\n  entry: 'true'\n", "kind": "full",
+            json={"yaml": "signal:\n  entry: 'true'\n", "kind": "smoke",
                   "params": {"codes": ["000001"]}, "name": "t"},
             headers={"X-User-Id": "1"},
         )
@@ -311,64 +311,21 @@ class TestSymbolDetailDataUntil:
 
 
 class TestWorkerExcessFallback:
-    def test_fill_excess_return_shared_mode(self, monkeypatch, tmp_path):
-        from quant_research_engine.gui import lab_result
+    def test_fill_excess_return_preserves_sse_and_removes_buy_hold(self):
         from quant_research_engine.worker import runner
 
-        monkeypatch.setattr(lab_result, "_symbol_trade_stats",
-                            lambda record: {"000001.SZ": {}, "600519.SH": {}})
-        monkeypatch.setattr(lab_result, "_fetch_symbol_range_returns",
-                            lambda symbols, start, end: {"000001.SZ": 0.10, "600519.SH": 0.20})
-        chart_data = {"metrics": {"total_return": 0.25, "excess_return": None,
-                                  "buy_hold_return": None, "date_start": "2026-01-01",
-                                  "date_end": "2026-06-01"}}
-        runner._fill_excess_return(
-            {"run_id": "r1", "codes": ["000001.SZ", "600519.SH"]}, chart_data
-        )
-        m = chart_data["metrics"]
-        assert m["buy_hold_return"] == pytest.approx(0.15)
-        assert m["excess_return"] == pytest.approx(0.10)
-        assert "buy_hold_note" in m
-
-    def test_fill_excess_return_uses_full_requested_universe(self, monkeypatch):
-        from quant_research_engine.gui import lab_result
-        from quant_research_engine.worker import runner
-
-        monkeypatch.setattr(lab_result, "_symbol_trade_stats", lambda record: {"000001.SZ": {}})
-        seen = []
-        monkeypatch.setattr(
-            lab_result,
-            "_fetch_symbol_range_returns",
-            lambda symbols, start, end: seen.append(symbols) or {
-                "000001.SZ": 0.10,
-                "000002.SZ": 0.20,
-                "600519.SH": 0.30,
-            },
-        )
-        chart_data = {"metrics": {"total_return": 0.25, "excess_return": None}}
-        runner._fill_excess_return(
-            {"run_id": "r1", "codes": ["000001.SZ", "000002.SZ", "600519.SH"]},
-            chart_data,
-        )
-        assert seen == [["000001.SZ", "000002.SZ", "600519.SH"]]
-        assert chart_data["metrics"]["buy_hold_return"] == pytest.approx(0.20)
-        assert chart_data["metrics"]["buy_hold_note"] == "等权买入持有（回测范围 3 只）"
-
-    def test_fill_excess_return_noop_when_present(self, monkeypatch):
-        from quant_research_engine.worker import runner
-
-        chart_data = {"metrics": {"total_return": 0.25, "excess_return": 0.05}}
+        chart_data = {"metrics": {
+            "total_return": 0.25, "excess_return": 0.05,
+            "buy_hold_return": 9.0, "buy_hold_note": "obsolete",
+        }}
         runner._fill_excess_return({"run_id": "r1"}, chart_data)
         assert chart_data["metrics"]["excess_return"] == 0.05
+        assert "buy_hold_return" not in chart_data["metrics"]
+        assert "buy_hold_note" not in chart_data["metrics"]
 
-    def test_fill_excess_return_db_down_keeps_none(self, monkeypatch):
-        from quant_research_engine.gui import lab_result
+    def test_fill_excess_return_missing_sse_keeps_none(self):
         from quant_research_engine.worker import runner
 
-        monkeypatch.setattr(lab_result, "_symbol_trade_stats",
-                            lambda record: {"000001.SZ": {}})
-        monkeypatch.setattr(lab_result, "_fetch_symbol_range_returns",
-                            lambda symbols, start, end: None)
         chart_data = {"metrics": {"total_return": 0.25, "excess_return": None}}
         runner._fill_excess_return({"run_id": "r1"}, chart_data)
         assert chart_data["metrics"]["excess_return"] is None
@@ -665,7 +622,7 @@ class TestSymbolDetailArchiveFallback:
             "factor_basis": "qfq_anchor_v1",
             "summary": {"ts_code": "000001.SZ", "name": "平安银行", "total_pnl": 123.4,
                         "trades": 2, "avg_ret": 0.01, "win_rate": 0.5, "percentile": 0.1,
-                        "bench_ret": 0.02, "total_ret_pct": 0.03},
+                        "benchmark_return": 0.02, "excess_return": 0.01, "total_ret_pct": 0.03},
             "trades": [{"entry_date": "2026-01-05", "exit_date": "2026-01-10"}],
             "orders": [{"trade_date": "2026-01-05", "side": "buy", "price": 10.0}],
             "failed_orders": [],
