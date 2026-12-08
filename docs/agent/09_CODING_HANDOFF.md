@@ -1,5 +1,11 @@
 # Coding Handoff
 
+## 2026-12-08 默认参数缺因子闭环
+
+- worker候选改为`params is not None`，空字典转为官方默认；MACD空字典规范化别名。oneshot对sample/backfill_started等待至非running，避免daemon线程随CLI退出。
+- `stoch_j_`在候选阶段排除：官方sample证实stoch只产K/D，J为派生列，不能靠重复默认参数回填。
+- 完整相关回归112 passed；真实队列12 fulfilled/1 failed/0 active。部署回滚`/tmp/qre-deploy-20261208T153446Z.bak`；失败配置均已自动回滚，无全量回填。
+
 ## 2026-12-08 多参数缺因子闭环
 
 - `factor_admin.append_factor_entry/start_factor_job`新增params；`factor_request_worker.normalize_request`处理MACD参数/别名，查询去schema，待确认先验收。

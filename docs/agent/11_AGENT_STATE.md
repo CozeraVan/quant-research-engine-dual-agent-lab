@@ -19,6 +19,10 @@ This file is the source of truth for single-agent workflow recovery.
 > 32 项远期/挂起任务（来自 §7、§8 N1–N4、§11.4/§11.7 与 19/20/21/22 专项文档）。
 > 只报 A–E 会让用户误以为「挂起任务又不见了」——已因此被质疑多次，禁止再犯。
 
+### 2026-12-08 默认参数缺因子闭环（已部署）
+
+- 空params、MACD默认别名与oneshot生命周期已修；112 passed。真实12 fulfilled，stoch_j派生列1项failed人工、0 active，无全量回填。回滚`/tmp/qre-deploy-20261208T153446Z.bak`，未commit/push。
+
 ### 2026-12-08 多参数缺因子闭环（已部署）
 
 - 支持嵌套params/MACD别名与已存在列快路径，10项测试通过；真实队列10项满足3项人工，无全量回填。未commit/push。

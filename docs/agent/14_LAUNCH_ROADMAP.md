@@ -385,7 +385,7 @@ item3（MACD，50.4 万笔）worker RSS 峰值 **13.97 GB**，MemAvailable 最�
 4. 因子通道B：`alpha_125/250/500/1000d_000300`、`alpha_528/792/1320d_000001` 七个回归 alpha
    + `small_cap_reversal_21d`（截面）——**待做**，走 alpha191 式面板管线。
 5. `dividend_yield_3y_avg` 等 2 个因子**待 dividend 回填**后才能复现。
-6. 缺因子申请闭环：**2026-12-08已上线并扩展多参数**——单period与MACD参数/别名自动sample→backfill→recheck，已存在列直接验收；空参数仍走人工factor-admin。
+6. 缺因子申请闭环：**2026-12-08已上线并扩展多参数/默认参数**——单period、MACD参数/别名及默认参数自动sample→backfill→recheck，已存在列直接验收；oneshot等待daemon任务避免退出杀样本。真实队列12 fulfilled，`stoch_j`为K/D派生列保留1项人工，0 active。
 
 **F.2 引擎与工程（来源 §7、§8 N1–N4、§11.4）**
 7. 回测执行器拆独立服务：R6 证明必要性（GUI OOM 杀回测），ECS Phase 0 前置项——**挂起**。

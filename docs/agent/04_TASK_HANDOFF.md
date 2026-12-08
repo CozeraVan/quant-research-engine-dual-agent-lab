@@ -1,5 +1,11 @@
 # Task Handoff
 
+## 2026-12-08 默认参数缺因子闭环（已部署，1项派生列人工）
+
+- 空params默认因子进入官方链；标准MACD别名规范化并直接验收。修复oneshot退出杀daemon样本的问题，新启动任务会等待至阶段终点。
+- `stoch_j`非官方stoch输出，sample证明只产K/D，保留failed人工项且不自动重试；队列12 fulfilled/1 failed/0 active，无全量回填。
+- 112项相关回归通过；回滚`/tmp/qre-deploy-20261208T153446Z.bak`，未commit/push。
+
 ## 2026-12-08 多参数缺因子闭环（已部署）
 
 - factor_admin支持嵌套params；worker支持MACD参数/别名规范化、schema表名映射、已存在列直接验收，sample待确认前也先检查避免重复全量。

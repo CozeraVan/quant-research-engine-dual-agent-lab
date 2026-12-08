@@ -12,6 +12,7 @@ import argparse
 import fcntl
 import json
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -48,13 +49,16 @@ def save_queue_atomic(path: Path, entries: list[dict[str, Any]]) -> None:
 
 def normalize_request(entry: dict[str, Any]) -> dict[str, Any]:
     normalized = dict(entry)
+    if normalized.get("indicator") == "stochastic" and normalized.get("params") == {}:
+        normalized["indicator"] = "stoch"
+        normalized["params"] = [[9, 3, 3]]
+        return normalized
     if normalized.get("indicator") != "macd":
         return normalized
     raw = normalized.get("params")
     if not isinstance(raw, dict):
         return normalized
-    values = [raw["fast"], raw["slow"], raw["signal"]]
-    normalized["params"] = [values]
+    normalized["params"] = [None] if not raw else [[raw["fast"], raw["slow"], raw["signal"]]]
     expected = str(normalized.get("expected_column") or "")
     prefix, separator, suffix = expected.partition("_12_26_9")
     aliases = {"macd_dif": "macd", "macd_dea": "macds", "macd_signal": "macds", "macd_hist": "macdh"}
@@ -100,13 +104,20 @@ def process_once(
 
     candidates = [item for item in entries if item.get("status") == "pending"]
     pending = next(
-        (item for item in candidates if item.get("period") is not None or item.get("params")), None,
+        (
+            item for item in candidates
+            if (item.get("period") is not None or item.get("params") is not None)
+            and not str(item.get("expected_column") or "").startswith("stoch_j_")
+        ),
+        None,
     )
     if pending is None:
         if candidates:
             return {"action": "manual_required", "reason": "多参数/默认参数须走现有factor-admin链"}
         return {"action": "idle"}
     normalized = normalize_request(pending)
+    if normalized.get("period") is None and normalized.get("params") == {}:
+        normalized["params"] = [None]
     if normalized.get("expected_column") != pending.get("expected_column"):
         pending["expected_column"] = normalized["expected_column"]
     pending["params"] = normalized.get("params")
@@ -156,6 +167,10 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"action": "locked"}, ensure_ascii=False))
             return 0
         result = run_once(args.queue)
+        if result.get("action") in {"sample_started", "backfill_started"}:
+            # factor_admin 使用 daemon 线程；oneshot 必须存活到本阶段结束，否则退出会杀死任务。
+            while (job := get_job(str(result["job_id"]))) is not None and job.get("status") == "running":
+                time.sleep(5)
     print(json.dumps(result, ensure_ascii=False))
     return 0
 

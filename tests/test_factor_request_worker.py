@@ -137,6 +137,58 @@ def test_macd_params_are_normalized_and_alias_rechecked():
     assert entries[0]["expected_column"] == "macds_12_26_9"
 
 
+def test_cli_waits_for_started_sample(monkeypatch):
+    calls = []
+    monkeypatch.setattr(worker, "run_once", lambda _: {"action": "sample_started", "job_id": "job-live"})
+    monkeypatch.setattr(worker, "get_job", lambda job_id: calls.append(job_id) or {"status": "awaiting_execute_confirmation"})
+    assert worker.main(["--once"]) == 0
+    assert calls == ["job-live"]
+
+
+def test_derived_stoch_j_requires_manual():
+    entries = [entry(indicator="stochastic", period=None, params={}, expected_column="stoch_j_9_3_3")]
+    result = worker.process_once(
+        entries,
+        get_job=lambda _: None,
+        start_job=lambda **kwargs: (_ for _ in ()).throw(AssertionError("must not start")),
+        confirm_job=lambda _: None,
+        column_lookup=lambda _: set(),
+    )
+    assert result["action"] == "manual_required"
+    assert entries[0]["status"] == "pending"
+
+
+def test_default_params_start_official_sample_chain():
+    entries = [entry(indicator="stochastic", period=None, params={}, expected_column="stochk_9_3_3")]
+    calls = []
+    result = worker.process_once(
+        entries,
+        get_job=lambda _: None,
+        start_job=lambda **kwargs: calls.append(kwargs) or {"job_id": "job-default"},
+        confirm_job=lambda _: None,
+        column_lookup=lambda _: set(),
+    )
+    assert result["action"] == "sample_started"
+    assert calls[0]["name"] == "stoch"
+    assert calls[0]["params"] == [[9, 3, 3]]
+    assert calls[0]["periods"] == []
+
+
+def test_default_macd_params_normalize_aliases():
+    entries = [entry(indicator="macd", period=None, params={}, expected_column="macd_dea_12_26_9")]
+    calls = []
+    result = worker.process_once(
+        entries,
+        get_job=lambda _: None,
+        start_job=lambda **kwargs: calls.append(kwargs) or {"job_id": "job-macd-default"},
+        confirm_job=lambda _: None,
+        column_lookup=lambda _: set(),
+    )
+    assert result["action"] == "sample_started"
+    assert calls[0]["params"] == [None]
+    assert entries[0]["expected_column"] == "macds_12_26_9"
+
+
 def test_existing_column_is_fulfilled_without_backfill():
     entries = [entry()]
     result = worker.process_once(

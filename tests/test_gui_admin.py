@@ -1356,3 +1356,18 @@ def test_append_factor_entry_supports_nested_params(tmp_path):
     entries = yaml.safe_load(config.read_text(encoding="utf-8"))["factors"]
     assert entries[-1]["params"] == [[6, 13, 5]]
     assert "periods" not in entries[-1]
+
+
+def test_append_factor_entry_supports_default_params(tmp_path):
+    import yaml
+    from quant_research_engine.gui.factor_admin import append_factor_entry
+
+    config = tmp_path / "factors.yaml"
+    config.write_text(
+        "factors:\n  - name: stochastic\n    category: momentum\n    column: close\n    params: [null]\n",
+        encoding="utf-8",
+    )
+    append_factor_entry(config, name="stochastic", column="close", periods=[], params=[None])
+    entries = yaml.safe_load(config.read_text(encoding="utf-8"))["factors"]
+    assert entries[-1]["params"] == [None]
+    assert "periods" not in entries[-1]

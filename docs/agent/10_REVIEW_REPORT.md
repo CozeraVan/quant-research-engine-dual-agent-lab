@@ -1,5 +1,10 @@
 # Review Report
 
+## 2026-12-08 默认参数缺因子闭环自审
+
+- Review Status：PASS，无Required Fixes。112 passed；默认MACD已验收，stoch_j派生列明确人工，不伪造自动闭环。
+- oneshot生命周期通过失败测试后修复；真实队列12 fulfilled/1 failed/0 active，无全量回填。未commit/push。
+
 ## 2026-12-08 多参数缺因子闭环自审
 
 - Review Status：PASS，无Required Fixes。嵌套params与MACD别名统一，已存在列不重跑；多参数默认/空参数仍保留人工。

@@ -1,5 +1,11 @@
 # Implementation Brief
 
+## 2026-12-08 默认参数缺因子闭环
+
+1. `params={}` 且 `period=null` 的内置指标按官方默认参数处理，YAML 写入 `params: [null]`；非空多参数字典沿用已有规范化路径。
+2. 标准 MACD 即使空参数字典也规范 DIF/DEA 别名；已存在列仍直接验收，未知指标和异常任务不伪造成功。`stoch_j` 是 K/D 派生列，不走重复 stoch sample，保留人工。
+3. 先红后绿验证状态机，真实队列仅启动官方 sample；sample 通过后才推进全量回填。oneshot 必须等待新启动的 daemon sample/backfill 到达阶段终点，避免 CLI 退出杀任务。
+
 ## 2026-12-08 多参数缺因子闭环
 
 1. factor_admin支持嵌套params并保留periods兼容；worker对MACD参数顺序和dif/dea/signal/hist别名规范化。
