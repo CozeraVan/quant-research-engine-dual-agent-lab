@@ -1392,6 +1392,18 @@ class TestShowcaseSeo:
         assert 'class="result-action-buttons"' in download
         assert "class=\"opt\"" not in download and "--faint" not in download
 
+    def test_showcase_has_item_list_json_ld(self, client, app):
+        job_id = self._public_job(client, app)
+        html = client.get("/saas/showcase").get_data(as_text=True)
+        raw = html.split('<script type="application/ld+json">', 1)[1].split('</script>', 1)[0]
+        data = json.loads(raw)
+        assert data["@type"] == "ItemList"
+        assert data["numberOfItems"] == 1
+        entry = data["itemListElement"][0]
+        assert entry["position"] == 1
+        assert entry["url"].endswith(f"/saas/jobs/{job_id}")
+        assert entry["item"]["@type"] == "Dataset"
+
     def test_public_job_has_dataset_json_ld_with_actual_period(self, client, app):
         job_id = self._public_job(client, app)
         html = client.get(f"/saas/jobs/{job_id}").get_data(as_text=True)

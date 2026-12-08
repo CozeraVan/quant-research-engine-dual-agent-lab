@@ -1,5 +1,10 @@
 # Coding Handoff
 
+## 2026-12-08 经典策略ItemList结构化数据
+
+- `_showcase_json_ld(items)`生成ItemList及成员Dataset，showcase模板tojson输出；复用同一items。
+- 42 passed/14 skipped，公网126项首尾正确。回滚`/tmp/qre-deploy-20261208T083756Z.bak`，未commit/push。
+
 ## 2026-12-08 经典策略滚动调度时序
 
 - `qre-showcase-roller.timer` OnCalendar改`Mon..Fri 18:35:00`，service注释同步；本机已install+daemon-reload，ECS已同步。

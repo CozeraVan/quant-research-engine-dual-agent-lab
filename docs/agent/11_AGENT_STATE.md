@@ -19,6 +19,10 @@ This file is the source of truth for single-agent workflow recovery.
 > 32 项远期/挂起任务（来自 §7、§8 N1–N4、§11.4/§11.7 与 19/20/21/22 专项文档）。
 > 只报 A–E 会让用户误以为「挂起任务又不见了」——已因此被质疑多次，禁止再犯。
 
+### 2026-12-08 经典策略ItemList结构化数据（已部署，待人工验收）
+
+- showcase输出126个公开Dataset成员，42 passed/14 skipped，首尾83/355正确。回滚`/tmp/qre-deploy-20261208T083756Z.bak`，未commit/push。
+
 ### 2026-12-08 经典策略滚动调度时序（已部署）
 
 - timer改工作日18:35以避开panel实际18:25完成时间，systemd verify通过。daemon-reload即时触发全118生产滚动，当前运行中。回滚`/tmp/qre-deploy-20261208T083352Z.bak`，未commit/push。

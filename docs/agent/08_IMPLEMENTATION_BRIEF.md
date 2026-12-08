@@ -1,5 +1,11 @@
 # Implementation Brief
 
+## 2026-12-08 经典策略ItemList结构化数据
+
+1. showcase SSR输出ItemList，成员只来自verified公开条目，含序号、名称、Dataset链接和实际区间。
+2. 与job Dataset共用白名单，不新增权限或数据源；模板以tojson防转义。
+3. TDD解析成员及链接，部署后核对总数与首尾条目。
+
 ## 2026-12-08 公开回测Dataset结构化数据
 
 1. 仅showcase公开结果输出`application/ld+json` Dataset，包含真实区间、免费访问、JSON/CSV下载和核心指标，不含用户/会话。

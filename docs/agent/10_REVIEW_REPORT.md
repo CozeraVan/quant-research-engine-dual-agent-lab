@@ -1,5 +1,10 @@
 # Review Report
 
+## 2026-12-08 经典策略ItemList结构化数据自审
+
+- Review Status：PASS，无Required Fixes。列表与详情共用showcase白名单，无私有条目；成员URL与现有公开页一致。
+- 42 passed/14 skipped；公网ItemList含126项，首尾job83/355链接和Dataset类型正确。回滚`/tmp/qre-deploy-20261208T083756Z.bak`，未commit/push。
+
 ## 2026-12-08 经典策略滚动调度时序自审
 
 - Review Status：PASS，无Required Fixes。仅调整触发时间，滚动算法与权限不变；18:35覆盖panel实际完成时间。

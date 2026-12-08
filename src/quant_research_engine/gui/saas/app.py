@@ -1818,10 +1818,39 @@ def create_saas_app() -> Flask:
                 })
         return items
 
+    def _showcase_json_ld(items: list[dict[str, Any]]) -> dict[str, Any]:
+        """经典策略集合结构化数据；仅包含已公开条目的链接与名称。"""
+        return {
+            "@context": "https://schema.org",
+            "@type": "ItemList",
+            "name": "经典量化策略回测结果",
+            "url": "https://www.aguhuice.com/saas/showcase",
+            "numberOfItems": len(items),
+            "itemListElement": [
+                {
+                    "@type": "ListItem",
+                    "position": index,
+                    "url": f"https://www.aguhuice.com/saas/jobs/{item['job_id']}",
+                    "name": item["title"],
+                    "item": {
+                        "@type": "Dataset",
+                        "name": item["title"],
+                        "url": f"https://www.aguhuice.com/saas/jobs/{item['job_id']}",
+                        "temporalCoverage": f"{item.get('date_start')}/{item.get('date_end')}",
+                        "isAccessibleForFree": True,
+                    },
+                }
+                for index, item in enumerate(items, 1)
+            ],
+        }
+
     # QRE-SAAS-SHOWCASE：经典策略展示页（游客可见、全站只读、无操作入口）
     @app.get("/saas/showcase")
     def saas_showcase_page() -> str:
-        return render_template("showcase.html", showcase_items=_showcase_items_or_empty())
+        items = _showcase_items_or_empty()
+        return render_template(
+            "showcase.html", showcase_items=items, showcase_json_ld=_showcase_json_ld(items),
+        )
 
     # QRE-SAAS-RESULT-UNDERSTANDING：公开「使用说明」集中帮助页。游客与登录用户
     # 均可访问（不新增 API / 表 / 鉴权门槛）；结果合同两种收益口径文案由

@@ -1,5 +1,10 @@
 # Task Handoff
 
+## 2026-12-08 经典策略ItemList结构化数据（已部署，待人工验收）
+
+- showcase新增ItemList JSON-LD，成员仅verified公开策略，含实际区间与Dataset链接。
+- 42 passed/14 skipped；公网126项，首尾83/355正确。回滚`/tmp/qre-deploy-20261208T083756Z.bak`，未commit/push。
+
 ## 2026-12-08 经典策略滚动调度时序（已部署）
 
 - 原18:10早于panel实际完成约18:25，改工作日18:35，避免读取未齐因子；service/timer已安装并verify，ECS回滚`/tmp/qre-deploy-20261208T083352Z.bak`，本地备份`/tmp/qre-showcase-schedule-pre-20261208/`。

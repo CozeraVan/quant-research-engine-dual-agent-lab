@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}经典策略 · A股回测台 | 经典量化策略全市场全期回测成绩，每日更新{% endblock %}
 {% block body %}
+<script type="application/ld+json">{{ showcase_json_ld | tojson }}</script>
 <div class="wrap">
   <div class="page-head">
     <h1>经典策略 <button type="button" class="tip-trigger" data-tip="只读展示 · 数据每日收盘后更新 · 过往表现不构成投资建议。" aria-label="经典策略说明">?</button></h1>
