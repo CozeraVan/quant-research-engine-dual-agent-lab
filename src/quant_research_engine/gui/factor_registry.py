@@ -747,7 +747,7 @@ def validate_registry(
                 issues.append(f"别名「{alias}」指向注册表不存在的字段：{canonical}")
             elif canonical not in known:
                 issues.append(f"别名「{alias}」指向因子库不存在的字段：{canonical}")
-    issues.extend(validate_display(registry))
+    issues.extend(validate_display(reg))
     return issues
 
 

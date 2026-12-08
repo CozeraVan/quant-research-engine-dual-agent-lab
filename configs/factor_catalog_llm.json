@@ -528,7 +528,10 @@
   "alpha_500d_000300",
   "alpha_528d_000001",
   "alpha_792d_000001",
-  "small_cap_reversal_21d"
+  "small_cap_reversal_21d",
+  "macd_3_10_16",
+  "macdh_3_10_16",
+  "macds_3_10_16"
  ],
  "stock_daily_overlap_close": [
   "ts_code",

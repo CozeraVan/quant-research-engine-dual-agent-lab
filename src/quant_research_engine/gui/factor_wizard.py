@@ -275,7 +275,7 @@ def load_factor_tables_columns(db_url: str | None = None) -> dict[str, list[str]
             tables = [
                 str(row[0])
                 for row in conn.execute(
-                    text("SELECT table_name FROM information_schema.tables WHERE table_schema = 'factors' ORDER BY 1")
+                    text("SELECT table_name FROM information_schema.tables WHERE table_schema = 'factors' AND position('_shadow_' in table_name) = 0 AND position('_backup_' in table_name) = 0 ORDER BY 1")
                 ).fetchall()
             ]
             result: dict[str, list[str]] = {}

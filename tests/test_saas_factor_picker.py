@@ -117,6 +117,9 @@ function createDom(){
   reg('div', 'wz-entry', 'cond-groups');
   reg('div', 'wz-exit', 'cond-groups');
   reg('input', 'p-sname');
+  // 回测参数区持仓输入（真实页面默认 20）：refreshWizard 生成 holding 节的权威源
+  const holding = reg('input', 'p-holding');
+  holding.value = '20';
   const mask = reg('div', 'factor-picker-modal', 'modal-mask');
   const cols = reg('div', 'factor-picker-cols', 'fp-cols', mask);
   reg('div', 'fp-col-group', 'fp-col', cols);
