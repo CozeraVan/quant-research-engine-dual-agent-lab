@@ -385,7 +385,7 @@ item3（MACD，50.4 万笔）worker RSS 峰值 **13.97 GB**，MemAvailable 最�
 4. 因子通道B：`alpha_125/250/500/1000d_000300`、`alpha_528/792/1320d_000001` 七个回归 alpha
    + `small_cap_reversal_21d`（截面）——**待做**，走 alpha191 式面板管线。
 5. `dividend_yield_3y_avg` 等 2 个因子**待 dividend 回填**后才能复现。
-6. 缺因子申请闭环：**2026-12-09全部验收**——单period、MACD参数/别名及默认参数自动sample→backfill→recheck，已存在列直接验收；oneshot等待daemon任务避免退出杀样本。`stoch_j_9_3_3`已全量入库，真实队列13/13 fulfilled、0 active。
+6. 缺因子申请闭环：**2026-12-09 raw纠偏后全部验收**——`stoch_j_9_3_3` raw全量5869/5869成功，最新日5575个非空J与3K−2D不一致=0；factor_admin子进程强制raw，真实队列13/13 fulfilled、0 active。
 
 **F.2 引擎与工程（来源 §7、§8 N1–N4、§11.4）**
 7. 回测执行器拆独立服务：R6 证明必要性（GUI OOM 杀回测），ECS Phase 0 前置项——**挂起**。
@@ -405,7 +405,7 @@ item3（MACD，50.4 万笔）worker RSS 峰值 **13.97 GB**，MemAvailable 最�
 18. 分钟线落后日线（定时器空转）：**待确认数据源侧**。
 19. `akshare_data` 5.8GB 无消费者：**待用户确认删除**。
 20. 本地无 `tushare_data` 逻辑备份 / 定期 dump 策略：**2026-11-11 用户裁定挂起**——本地单盘备份意义有限，**等全线上云、有多个地点的数据盘可存储后再做**。脚本与 systemd timer 已备（`deploy/cloud/backup-market-db-weekly.sh` + `qre-market-backup.timer`），届时 `systemctl enable --now qre-market-backup.timer` 即可启用。首次试跑的半成品已删除。
-21. `ema_250` 口径核查：**2026-12-08两股影子修复验证完成**。000001.SZ/600519.SH全历史重算写入独立shadow/audit表，独立SMA播种递推与pandas_ta误差0，生产未切换。扩大须按影子换名流程评估，不直接UPDATE或全库重算。证据`.tmp/ema250-two-symbol-shadow-20261208.json`。
+21. `ema_250` 口径核查：**2026-12-09全市场影子与消费者评估完成，建议版本并存**。最新日117只收盘/EMA250上下状态改变，热替换会改信号；推荐新增`ema_250_hfq_v2`及canonical、旧列保留复现、游戏小样本灰度，禁止直接UPDATE/换名。证据`.tmp/ema250-full-shadow-audit-20261209.json`与`.tmp/ema250-consumer-impact-20261209.json`。
 22. NL 编译缓存自动清理：**2026-11-15 已完成并部署**——cache 90 天未命中清理、rate 7 天未更新清理，每进程每日一次；管理台展示同源 TTL 与真实计数。后处理变化仍须手动 bump `NL_COMPILER_CACHE_VERSION`。
 23. 游客→注册转化无跨会话关联（口径 `unlinked`，未扩展追踪 schema）；NL 裁判无置信度输出、不做阈值校准结论。
 24. `stock_daily` 北交所异常低价：**已完成**。2026-11-11实测79行异常已归0；2026-12-08以相同条件`ts_code LIKE '920%.BJ' AND low < 0.2*close`复核仍为0，无需再改库。

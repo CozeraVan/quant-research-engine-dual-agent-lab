@@ -8,7 +8,16 @@
 <style>
 html,body{height:100%}
 .wrap.game-shell{max-width:none;padding:12px 16px 14px}
-.game-shell #game-start{max-width:560px;margin:0 auto}
+.game-shell #game-start{max-width:760px;margin:0 auto}
+.start-head h1{font-family:var(--serif);font-size:28px;line-height:1.3;color:var(--lav-deep)}
+.start-rules{font-size:16px;line-height:1.65;color:var(--ink);margin:10px 0 18px}
+.start-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.game-history{margin-top:20px;padding-top:16px;border-top:1px solid var(--line)}
+.game-history h2{font-family:var(--serif);font-size:20px;color:var(--lav-deep);margin-bottom:10px}
+.history-table-wrap{max-height:280px;overflow:auto}
+.history-table{font-size:14px}
+.history-table th,.history-table td{padding:7px 8px;white-space:nowrap}
+.history-empty{padding:12px 0;color:var(--ink);font-size:15px}
 .start-options{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px}
 .start-options label{display:flex;flex-direction:column;gap:4px;font-size:13px;flex:1;min-width:140px;color:var(--grey)}
 .start-options select{height:38px;padding:4px 10px;font-size:14px;color:var(--ink)}
@@ -149,13 +158,21 @@ html,body{height:100%}
 <body>
 <div class="wrap game-shell">
   <div class="card" id="game-start">
+    <div class="start-head"><h1 id="entry-title">我不是股神</h1></div>
+    <p id="entry-rules">随机抽取匿名股票和历史区间。每回合可限价买入、卖出或观望，买入后 T+1 可卖，交易计入佣金、印花税和过户费。终局揭示真实标的与日期，并统计收益率、最大回撤和交易磨损。战绩仅保存在当前浏览器。</p>
     <div class="start-options">
       <label>对局时长<select id="opt-bars"><option value="250">1 年（250 回合）</option><option value="750">3 年（750 回合）</option><option value="1250" selected>5 年（1250 回合）</option></select></label>
       <label>初始资金<select id="opt-cash"><option value="100000">10 万</option><option value="500000">50 万</option><option value="1000000" selected>100 万</option><option value="5000000">500 万</option></select></label>
     </div>
-    <button class="btn btn-primary" id="btn-new">开始随机一局</button>
-    <button type="button" class="tip-trigger" data-tip="随机匿名股票与历史窗口。每个回合先决策，再收束一根 K 线；真实限价成交、T+1 与交易费用。" aria-label="游戏规则">?</button>
-    <span id="start-status" role="status"></span>
+    <div class="start-actions">
+      <button class="btn btn-primary" id="btn-new">开始随机一局</button>
+      <button type="button" class="tip-trigger" data-tip="随机匿名股票与历史窗口。每个回合先决策，再收束一根 K 线；真实限价成交、T+1 与交易费用。" aria-label="游戏规则">?</button>
+      <span id="start-status" role="status"></span>
+    </div>
+    <section class="game-history" id="game-history" aria-label="历史战绩">
+      <h2>历史战绩</h2>
+      <div id="history-list"></div>
+    </section>
   </div>
   <div id="game-main" class="hidden">
     <div class="term-bar">
@@ -172,6 +189,7 @@ html,body{height:100%}
         <button class="btn btn-ghost" id="btn-factors" type="button">指标</button>
         <button type="button" class="tip-trigger" data-tip="均线与布林带叠加在主图，MACD 等指标进入下方副图。持仓时主图常驻琥珀色成本价线；决策时另显委托区间、次日开盘与委托价。拖动下方滑块缩放，双击返回默认视口。" aria-label="图表规则">?</button>
         <button class="btn btn-primary hidden" id="btn-summary" type="button">对局总结</button>
+        <button class="btn btn-ghost btn-sm" id="btn-home" type="button">入场/战绩</button>
         <button class="btn btn-ghost btn-sm" id="btn-newgame" type="button">再来一局</button>
         <button type="button" class="tip-trigger" data-tip="重新随机抽取匿名股票与历史窗口开始新对局（沿用当前时长/资金设置）。页面刷新会自动恢复上一局，点「再来一局」才会换新股。" aria-label="再来一局说明">?</button>
       </div>
@@ -307,9 +325,53 @@ html,body{height:100%}
   function saveSession(){
     try { if (state) localStorage.setItem('qre_game_session', state.id); } catch (_) {}
   }
+  function readGameHistory(){
+    try {
+      const records = JSON.parse(localStorage.getItem('qre_game_history_v1') || '[]');
+      return Array.isArray(records) ? records : [];
+    } catch (_) {
+      return [];  // localStorage 被禁用或历史 JSON 损坏：退化为空战绩，不影响游戏
+    }
+  }
+  function saveFinishedState(game){
+    if (!game.finished) return;
+    const reveal = game.reveal || {};
+    const record = {
+      id: game.id, finished_at: new Date().toISOString(),
+      name: reveal.real_name || game.display_name,
+      code: reveal.real_code || game.display_code,
+      start_date: reveal.start_date || '', end_date: reveal.end_date || '',
+      initial_cash: game.initial_cash, final_equity: game.account.equity,
+      return_pct: game.return_pct, max_drawdown: game.max_drawdown,
+      total_cost: game.account.total_cost, trade_count: game.trades.length
+    };
+    const records = readGameHistory().filter(item => item && item.id !== record.id);
+    records.unshift(record);
+    try { localStorage.setItem('qre_game_history_v1', JSON.stringify(records.slice(0, 50))); }
+    catch (_) {}  // 存储配额满或被禁用：仅放弃缓存，不影响终局
+  }
+  function renderGameHistory(){
+    const records = readGameHistory();
+    $('history-list').innerHTML = records.length ? '<div class="history-table-wrap"><table class="tbl history-table"><thead><tr><th>标的</th><th>区间</th><th class="num">收益率</th><th class="num">最大回撤</th><th class="num">最终权益</th><th class="num">交易次数</th></tr></thead><tbody>' +
+      records.map(record => {
+        const change = Number(record.return_pct || 0), cls = change > 0 ? 'up' : change < 0 ? 'down' : '';
+        return '<tr><td>' + esc(record.name) + ' · ' + esc(record.code) + '</td><td>' + esc(record.start_date) + ' 至 ' + esc(record.end_date) + '</td>' +
+          '<td class="num ' + cls + '">' + esc(fmtPct(change)) + '</td><td class="num down">' + esc(fmtPct(-Math.abs(Number(record.max_drawdown || 0)))) + '</td>' +
+          '<td class="num">' + esc(money(record.final_equity)) + '</td><td class="num">' + esc(record.trade_count) + '</td></tr>';
+      }).join('') + '</tbody></table></div>' : '<div class="history-empty">完成一局后，战绩会显示在这里。</div>';
+  }
+  function showEntry(){
+    cancelAnim(); closeSummary(); closeFactors();
+    $('game-main').classList.add('hidden');
+    $('game-start').classList.remove('hidden');
+    document.body.classList.remove('playing');
+    renderGameHistory();
+  }
   function setState(next){
     state = next;
     saveSession();
+    saveFinishedState(next);
+    renderGameHistory();
     $('game-start').classList.add('hidden');
     $('game-main').classList.remove('hidden');
     document.body.classList.add('playing');
@@ -954,6 +1016,7 @@ html,body{height:100%}
   $('btn-factors').addEventListener('click', openFactors);
   $('fd-close').addEventListener('click', closeFactors);
   $('btn-summary').addEventListener('click', openSummary);
+  $('btn-home').addEventListener('click', showEntry);
   $('sd-close').addEventListener('click', closeSummary);
   $('sd-newgame').addEventListener('click', startGame);
   $('btn-cancel').addEventListener('click', async () => {
@@ -994,6 +1057,7 @@ html,body{height:100%}
   if (window.LabUI && LabUI.helpTips) LabUI.helpTips();
   animDataset('idle'); renderAnimControls();
   $('kline').dataset.autoplay = 'off'; renderAutoplayControls();
+  renderGameHistory();
   Promise.all([restore(), (async () => {
     try {
       const data = await api('/game/api/factors');

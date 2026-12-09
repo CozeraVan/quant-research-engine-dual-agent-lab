@@ -1,5 +1,25 @@
 # Review Report
 
+## 2026-12-09 《我不是股神》入场页与本地战绩自审
+
+- Review Status：PASS，无Required Fixes。规则96字、缓存去重/上限/异常退化、历史展示和返回路径均有验证。
+- 80 passed/14 skipped、TV_CHECK_ALL DONE；真实250回合、桌面/375px截图与pageerrors=0通过。公网真实链8092已复核，未commit/push。
+
+## 2026-12-09 ema_250消费者兼容评估自审
+
+- Review Status：PASS（评估），无代码或生产数据改动。直接/动态消费者及展示换算合同已盘点。
+- 117个最新信号状态变化是否决热替换的直接证据；并存方案保留历史可复现性，游戏灰度后再扩大。
+
+## 2026-12-09 ema_250全市场影子自审
+
+- Review Status：PASS（影子数据），生产切换未批准。5869只、行数、日期和审计状态完整，168只空/短历史已处理。
+- 最新日5418/5420不同证明不是局部异常，需按全市场口径迁移评审，禁止直接UPDATE或换名上线。
+
+## 2026-12-09 STOCH J复权纠偏自审
+
+- Review Status：PASS，无Required Fixes。raw全量5869/5869成功，最新日5575个非空J公式不一致=0，队列13/13 fulfilled。
+- 首轮漏raw环境问题已通过5股失败证据定位，并在自动子进程入口强制raw；16项测试通过、ECS已部署。新增修复未commit/push。
+
 ## 2026-12-09 stoch_j派生因子自审
 
 - Review Status：PASS，无Required Fixes。全量5869只完成，短历史None与队列recheck均有失败测试，最终13/13 fulfilled。

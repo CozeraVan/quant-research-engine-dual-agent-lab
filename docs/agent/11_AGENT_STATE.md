@@ -19,6 +19,19 @@ This file is the source of truth for single-agent workflow recovery.
 > 32 项远期/挂起任务（来自 §7、§8 N1–N4、§11.4/§11.7 与 19/20/21/22 专项文档）。
 > 只报 A–E 会让用户误以为「挂起任务又不见了」——已因此被质疑多次，禁止再犯。
 
+### 2026-12-09 《我不是股神》入场页与本地战绩（已部署）
+
+- 96字规则、50局紧凑缓存、历史表与返回入口完成；80 passed/14 skipped、TV全绿、250回合与375px验收通过。公网8092已生效，未commit/push。
+
+### 2026-12-09 ema_250消费者兼容评估（DONE，待并存实施）
+
+- 最新日117只信号状态改变，否决热替换；推荐`ema_250_hfq_v2`并存、旧列复现、游戏灰度。证据`.tmp/ema250-consumer-impact-20261209.json`，生产未改。
+
+### 2026-12-09 ema_250影子与STOCH J复权纠偏（进行中）
+
+- EMA全市场shadow/audit完成，5869只、13,585,725非空；生产差异影响5701只、最新日5418/5420不同，属于全市场口径迁移，未切换。证据`.tmp/ema250-full-shadow-audit-20261209.json`。
+- STOCH J raw全量5869/5869成功，最新日公式不一致=0，队列13/13 fulfilled。自动子进程强制raw已部署。新增修复未commit/push。
+
 ### 2026-12-09 stoch_j派生因子（DONE）
 
 - 全量14,957,075非空/5865股，4只短历史无值预期；队列13/13 fulfilled。短历史None与队列recheck已测试并部署，证据`.tmp/stoch-j-full-audit-20261209.json`。新增修复未commit/push。

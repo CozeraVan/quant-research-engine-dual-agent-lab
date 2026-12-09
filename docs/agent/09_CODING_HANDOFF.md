@@ -1,5 +1,23 @@
 # Coding Handoff
 
+## 2026-12-09 《我不是股神》入场页与本地战绩
+
+- 仅改`game/templates/game.html`与新增`tests/test_game_entry_history.py`；不改交易API/内核。
+- `qre_game_history_v1`最多50条紧凑记录，read损坏/禁用退化空列表，写配额失败不影响游戏；`showEntry`保留会话并显示历史。
+- 80 passed/14 skipped、TV全绿；真实250回合后1条记录/指标完整/无JS错误，移动无横溢。ECS模板备份`/tmp/qre-deploy-20261209T025138Z.bak`，公网8092 HUP生效。
+
+## 2026-12-09 ema_250消费者兼容评估
+
+- `game/factors.py::DEFAULT_CANONICALS`直接包含ema_250；`game/data.py`按会话anchor除hfq因子，QRE `factor_basis.py`要求qfq_anchor_v1。
+- NL/向导/股票池经registry可动态选择，不能只看静态引用判断无影响；经典目录无直接引用。
+- 影响证据`.tmp/ema250-consumer-impact-20261209.json`：117个最新状态改变。建议新增版本列与registry canonical，游戏灰度，不修改旧产物。
+
+## 2026-12-09 ema_250全市场影子与STOCH J raw纠偏
+
+- EMA驱动`.tmp/ema250_full_shadow_20261209.py`仅写shadow/audit；短历史None按全空值处理并定向补168只，最终审计5869成功。
+- 全量审计`.tmp/ema250-full-shadow-audit-20261209.json`：差异影响5701只，生产未改；后续须评估所有EMA消费者和价格尺度兼容，不直接换名。
+- STOCH J raw全量5869成功，最新日5575非空公式不一致0；factor_admin强制raw已部署，16项测试通过。
+
 ## 2026-12-09 stoch_j派生因子与样本范围修复
 
 - indicators新增`STOCHJFactor`、9/3/3配置及测试；`run_factor_admin`执行股票范围改为`codes or sample_codes`。
