@@ -37,11 +37,16 @@ from quant_research_engine.evaluation.alpha191 import (  # noqa: E402
     AlphaEvalConfig,
     evaluate_alpha_factors,
 )
+from quant_research_engine.evaluation.factor_research import evaluate_registered_factors  # noqa: E402
+from quant_research_engine.gui.factor_registry import load_registry  # noqa: E402
 from quant_research_engine.orchestration.batch_runner import (  # noqa: E402
     BatchRunConfig,
     run_single_strategy,
 )
-from quant_research_engine.strategies.alpha191 import build_alpha191_rank_strategy  # noqa: E402
+from quant_research_engine.strategies.alpha191 import (  # noqa: E402
+    build_alpha191_rank_strategy,
+    build_factor_rank_strategy,
+)
 
 METRICS = (
     "strategy_total_return", "benchmark_return", "excess_return_vs_benchmark",
@@ -127,10 +132,13 @@ def summarize_backtests(output_dir: Path, selected: list[dict[str, Any]]) -> dic
             perf = json.loads(perf_path.read_text(encoding="utf-8"))
             result[phase] = {name: perf.get(name) for name in METRICS}
             result[phase]["status"] = "ok"
-        test = result.get("test", {})
+        train, test = result.get("train", {}), result.get("test", {})
         passed = (
-            test.get("status") == "ok"
+            train.get("status") == "ok"
+            and (train.get("strategy_total_return") or 0) > 0
+            and test.get("status") == "ok"
             and (test.get("total_trade_count") or 0) > 0
+            and (test.get("strategy_total_return") or 0) > 0
             and test.get("excess_return_vs_benchmark") is not None
             and test["excess_return_vs_benchmark"] > 0
         )
@@ -141,7 +149,7 @@ def summarize_backtests(output_dir: Path, selected: list[dict[str, Any]]) -> dic
 
 def write_report(path: Path, summary: dict[str, dict[str, Any]]) -> None:
     lines = [
-        "# Alpha191 固定池时间外研究", "",
+        "# 固定池因子时间外研究", "",
         "训练期IC只负责锁定候选；`review_only` 仍需人工复核，不代表全市场放行。", "",
         "| 候选 | 训练收益 | 训练超额 | 时间外收益 | 时间外超额 | 时间外交易 | 门禁 |",
         "|---|---:|---:|---:|---:|---:|---|",
@@ -156,6 +164,27 @@ def write_report(path: Path, summary: dict[str, dict[str, Any]]) -> None:
             f"{pct(test.get('excess_return_vs_benchmark'))} | {test.get('total_trade_count', '—')} | {result['oos_gate']} |"
         )
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def resolve_factor_targets(specs: list[str]) -> dict[str, str]:
+    """Alpha191短名走兼容路径；完整canonical必须在注册表中存在。"""
+    registry = None
+    targets: dict[str, str] = {}
+    for spec in specs:
+        if "." in spec:
+            registry = registry or load_registry()
+            if registry.entry(spec) is None:
+                raise ValueError(f"canonical未注册，拒绝研究：{spec}")
+            canonical = spec
+        else:
+            if not spec.startswith("alpha") or not spec[5:].isdigit() or not 1 <= int(spec[5:]) <= 191:
+                raise ValueError(f"候选须为alpha001…alpha191或完整注册canonical：{spec}")
+            canonical = f"factors.stock_daily_alpha191.{spec}"
+        logical = canonical.rsplit(".", 1)[-1]
+        if logical in targets and targets[logical] != canonical:
+            raise ValueError(f"不同canonical的逻辑列名冲突：{logical}")
+        targets[logical] = canonical
+    return targets
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -230,6 +259,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.output_dir.exists() and args.resume:
         raise ValueError(f"续跑目录不存在：{args.output_dir}")
 
+    targets = resolve_factor_targets(factors)
     request = build_request(args, factors, codes)
     selection_path = args.output_dir / "selection.json"
     digest_path = args.output_dir / "selection.sha256"
@@ -248,9 +278,11 @@ def main(argv: list[str] | None = None) -> int:
         log(f"训练期IC评估：{len(factors)}个候选，固定{len(codes)}股")
         store = create_store()
         try:
-            rows = evaluate_alpha_factors(store, factors, AlphaEvalConfig(
-                start=args.train_start, end=args.train_end, ts_codes=codes,
-            ))
+            eval_config = AlphaEvalConfig(start=args.train_start, end=args.train_end, ts_codes=codes)
+            if all("." not in factor for factor in factors):
+                rows = evaluate_alpha_factors(store, factors, eval_config)
+            else:
+                rows = evaluate_registered_factors(store, targets, eval_config)
         finally:
             close_store(store)
         selected, audited = select_candidates(rows, min_abs_ic=args.min_abs_ic, max_selected=args.max_selected)
@@ -269,8 +301,13 @@ def main(argv: list[str] | None = None) -> int:
     for candidate in selected:
         key = f"{candidate['factor']}_{candidate['direction']}"
         yaml_path = args.output_dir / f"{key}.yaml"
-        raw = build_alpha191_rank_strategy(
-            candidate["factor"], direction=candidate["direction"],
+        canonical = targets[candidate["factor"]]
+        thresholds = candidate.get("signal_thresholds", {}).get(candidate["direction"], {})
+        if not canonical.startswith("factors.stock_daily_alpha191.") and not thresholds:
+            raise ValueError(f"canonical候选缺少训练期锁定阈值：{key}")
+        raw = build_factor_rank_strategy(
+            candidate["factor"], canonical, direction=candidate["direction"],
+            entry_threshold=thresholds.get("entry"), exit_threshold=thresholds.get("exit"),
             holding_days=args.holding_days, stop_loss_pct=args.stop_loss, name=f"{key}_rank",
         )
         strategy_text = yaml.safe_dump(raw, allow_unicode=True, sort_keys=False)

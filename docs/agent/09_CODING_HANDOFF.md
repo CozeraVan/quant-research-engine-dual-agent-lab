@@ -1,5 +1,11 @@
 # Coding Handoff
 
+## 2026-12-10 注册canonical通用时间外研究
+
+- `evaluation/factor_research.py`按逻辑名→canonical批量装配；`build_factor_rank_strategy`统一StrategySpec，Alpha191包装器保持原合同。
+- canonical阈值取训练 pooled q20/q50/q80，高向q80入/q50出、低向q20入/q50出，数值锁入selection；`factor_campaign.py`只是统一入口，门禁仍由`alpha191_campaign.py`单一实现。
+- review_only现要求训练/测试总收益均>0、测试交易>0且超额>0。31项测试通过，真实证据`.tmp/factor-campaign-channel-b-smoke/`，ECS回滚`/tmp/qre-deploy-20261209T160052Z.bak`、`160102Z.bak`、`160109Z.bak`、`160123Z.bak`。
+
 ## 2026-12-09 Alpha191研究驱动进度与安全续跑
 
 - `request.schema_version=2`新增策略参数；比较时仅忽略created_at。首次selection写`selection.sha256`，resume先验请求和哈希，不重算IC。
@@ -10,7 +16,7 @@
 
 - `AlphaEvalConfig.ts_codes`默认None保持旧行为；研究驱动必须传codes-file。`summarize_factor_result`新增`rank_ic_by_horizon`，leaderboard既有列不变。
 - 新脚本`scripts/alpha191_campaign.py`：训练期IC锁定→写selection→训练/测试回测→summary.json/report.md/failures.json。候选方向只由5日IC符号决定，1/3/5日必须同号，按|5日IC|及因子名稳定排序。
-- `review_only`要求测试期回测成功、交易数>0、对上证超额>0，但`full_scale_allowed`恒false；不把样本结果冒充策略有效。
+- `review_only`初版仅要求测试交易和正超额；2026-12-10已收紧为训练/测试总收益均>0且测试交易>0、超额>0，`full_scale_allowed`恒false。
 - 验证：上述3个测试文件24 passed；真实5股零候选和完整回测分支均通过，完整证据`.tmp/alpha191-campaign-driver-full-smoke/`，ECS回滚`/tmp/qre-deploy-20261209T095043Z.bak`与`/tmp/qre-deploy-20261209T095051Z.bak`。
 
 ## 2026-12-09 保存股票池连续命中

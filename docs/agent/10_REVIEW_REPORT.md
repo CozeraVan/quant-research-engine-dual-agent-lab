@@ -1,5 +1,11 @@
 # Review Report
 
+## 2026-12-10 注册canonical通用时间外研究自审
+
+- Review Status：PASS，无Required Fixes。Alpha191旧测试与产物格式保持，canonical必须注册；通用实现只读装配和评估，指标仍由上游提供。
+- 发现任意因子直接套固定阈值无意义后，改为训练分位阈值并锁入selection，避免时间外阈值泄漏。真实链路证明YAML、四阶段回测和resume可用。
+- 自审发现负绝对收益+正超额曾误标review_only，已增加训练/测试总收益正数门禁并回归；31项测试通过。样本赢家不自动扩大，full_scale_allowed恒false。
+
 ## 2026-12-09 Alpha191研究驱动进度与安全续跑自审
 
 - Review Status：PASS，无Required Fixes。resume不能创建新目录或改变请求；selection和YAML完整性失败均 fail-closed，不存在测试期重选。

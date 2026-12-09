@@ -174,3 +174,16 @@ def test_resume_rejects_tampered_selection(tmp_path, monkeypatch):
     (output / "selection.json").write_text(json.dumps(selection), encoding="utf-8")
     with pytest.raises(ValueError, match="selection.json哈希"):
         module.main([*argv, "--resume"])
+
+
+def test_oos_gate_rejects_negative_absolute_return_despite_positive_excess(tmp_path):
+    module = load_module()
+    key = "alpha001_high"
+    for phase, total, excess in (("train", 0.2, 0.1), ("test", -0.05, 0.08)):
+        target = tmp_path / key / phase / key / "backtest"
+        target.mkdir(parents=True)
+        (target / "strategy_performance.json").write_text(json.dumps({
+            "strategy_total_return": total, "excess_return_vs_benchmark": excess, "total_trade_count": 20,
+        }), encoding="utf-8")
+    result = module.summarize_backtests(tmp_path, [{"factor": "alpha001", "direction": "high"}])
+    assert result[key]["oos_gate"] == "rejected"

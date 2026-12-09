@@ -1,3 +1,5 @@
+2026-12-10 注册canonical通用时间外研究已部署：新`factor_campaign.py`、通用评估/策略模板，训练q20/q50/q80阈值随selection锁定；31项测试通过。真实5股通道B四阶段及resume全过，Alpha125低秩仅review_only，小市值负收益rejected；门禁新增训练/测试总收益>0，未全量、未commit/push。
+
 2026-12-09 Alpha191研究驱动进度与安全续跑已部署：新增--resume、request一致性、selection SHA256、manifest+绩效完成判据及阶段日志；27项测试通过，真实5股resume零DB/零重跑，failures=0。证据`.tmp/alpha191-campaign-resume-smoke/`，未commit/push。
 
 2026-12-09 因子通道B只读复核完成：8列早已入库并接日更，旧待办漂移已修正。最新125/250/500/1000日alpha覆盖5331/4976/4572/3869，其余三组4534/4291/3179；小市值反转1105只符合20%组设计。两股独立公式及截面复算全过，证据`.tmp/channel-b-audit-20261209.json`，无写入/回填/回测。

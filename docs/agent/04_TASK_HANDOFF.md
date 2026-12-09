@@ -1,5 +1,13 @@
 # Task Handoff
 
+## 2026-12-10 注册canonical通用时间外研究（已部署，待验收）
+
+- 新`factor_campaign.py`统一入口，接受Alpha191短名或注册canonical；通用评估复用EvaluationEngine，策略模板新增`build_factor_rank_strategy`，旧Alpha191接口、固定池、selection哈希和resume保持不变。
+- canonical不复用Alpha191固定±0.2/±0.5阈值：训练期 pooled q20/q50/q80生成高/低方向入出场阈值，随selection在任何回测前锁定，测试期不得重估。
+- 真实5股通道B两因子、四阶段全部ok，resume全SKIP/failures=0。Alpha125低秩训练+10.00%→时间外+2.04%/超额+11.53%，仅review_only；小市值高秩训练−1.07%→时间外−5.32%，rejected。证据`.tmp/factor-campaign-channel-b-smoke/`。
+- 门禁收紧：训练与时间外总收益都必须>0，且时间外交易>0、超额>0才review_only；负收益但正超额不再误放人工复核，full_scale_allowed恒false。
+- 31项相关测试通过，ECS四次部署健康检查200；回滚`/tmp/qre-deploy-20261209T160052Z.bak`至`160123Z.bak`。未commit/push、未全量。
+
 ## 2026-12-09 Alpha191研究驱动进度与安全续跑（已部署，待验收）
 
 - `--resume`仅在请求与request.json完全一致且selection SHA256不变时生效；不重连DB、不重算IC、不重选候选。改变固定池/窗口/策略参数或篡改selection均拒绝。

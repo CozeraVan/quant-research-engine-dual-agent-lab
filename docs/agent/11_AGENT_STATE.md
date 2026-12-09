@@ -19,6 +19,10 @@ This file is the source of truth for single-agent workflow recovery.
 > 32 项远期/挂起任务（来自 §7、§8 N1–N4、§11.4/§11.7 与 19/20/21/22 专项文档）。
 > 只报 A–E 会让用户误以为「挂起任务又不见了」——已因此被质疑多次，禁止再犯。
 
+### 2026-12-10 注册canonical通用时间外研究（已部署，待验收）
+
+- `factor_campaign.py`支持注册canonical，训练分位阈值锁定、安全resume共用；31项测试和通道B真实5股通过。门禁要求训练/测试正总收益，未全量。证据`.tmp/factor-campaign-channel-b-smoke/`，未commit/push。
+
 ### 2026-12-09 Alpha191研究驱动进度与安全续跑（已部署，待验收）
 
 - --resume校验请求、selection SHA256与YAML；manifest+绩效完整才SKIP。27项测试通过，真实5股resume零重算，证据`.tmp/alpha191-campaign-resume-smoke/`，未commit/push。

@@ -1,5 +1,11 @@
 # Implementation Brief
 
+## 2026-12-09 注册canonical因子通用时间外研究
+
+1. 保留Alpha191模板与CLI兼容，新增通用rank策略生成器：逻辑列名+注册canonical生成同一StrategySpec，不计算指标、不新增收益口径。
+2. 新增通用固定池因子评估，复用现有EvaluationEngine和多周期rankIC汇总；研究驱动识别完整canonical并用注册表fail-closed校验，Alpha191旧路径与resume合同不变。
+3. 提供`factor_campaign.py`统一入口，底层复用Alpha191研究驱动的筛选、锁定、续跑和报告，禁止复制第二套门禁。先以通道B两个canonical、5股训练/时间外小样本验证，不自动全量。
+
 ## 2026-12-09 Alpha191研究驱动阶段进度与安全续跑
 
 1. 新增`--resume`：仅允许已有目录续跑；新研究仍要求全新目录。请求比较忽略created_at，但因子、固定池、两窗口、筛选和策略参数必须完全一致。

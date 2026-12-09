@@ -19,8 +19,9 @@ def _number(value: Any, name: str) -> float:
     return result
 
 
-def build_alpha191_rank_strategy(
-    alpha: str,
+def build_factor_rank_strategy(
+    factor: str,
+    canonical: str,
     *,
     direction: str = "high",
     entry_threshold: float | None = None,
@@ -29,9 +30,12 @@ def build_alpha191_rank_strategy(
     stop_loss_pct: float = 0.08,
     name: str | None = None,
 ) -> dict[str, Any]:
-    """生成高/低秩 Alpha191 日线策略；参数异常在生成阶段直接拒绝。"""
-    if not _ALPHA_RE.fullmatch(str(alpha)) or not 1 <= int(str(alpha)[5:]) <= 191:
-        raise ValueError("alpha 编号须为 alpha001…alpha191")
+    """生成任意注册因子的高/低秩日线策略，不计算指标。"""
+    from quant_research_engine.data.catalog import FactorFieldRequest
+
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", str(factor)):
+        raise ValueError("factor 必须是合法逻辑列名")
+    FactorFieldRequest.from_target(factor, canonical)
     if direction not in {"high", "low"}:
         raise ValueError("direction 只允许 high/low")
     entry = _number(
@@ -55,21 +59,21 @@ def build_alpha191_rank_strategy(
     entry_operator, exit_operator = (">", "<") if direction == "high" else ("<", ">")
     return {
         "experiment": {
-            "name": name or f"{alpha}_{direction}_rank",
+            "name": name or f"{factor}_{direction}_rank",
             "market_profile": "ashare_daily_default",
             "frequency": "daily",
         },
         "data": {
             "market_fields": ["open", "high", "low", "close", "pre_close", "vol", "amount"],
-            "factor_fields": {str(alpha): f"factors.stock_daily_alpha191.{alpha}"},
+            "factor_fields": {str(factor): canonical},
         },
         "universe": {
             "exclude_st": True, "exclude_suspended": True,
             "exclude_risk_warning": True, "min_listing_days": 120,
         },
         "signal": {
-            "entry": f"{alpha} {entry_operator} {entry}",
-            "exit": f"{alpha} {exit_operator} {exit_}",
+            "entry": f"{factor} {entry_operator} {entry}",
+            "exit": f"{factor} {exit_operator} {exit_}",
         },
         "holding": {"max_holding_days": holding_days},
         "risk": {
@@ -77,3 +81,12 @@ def build_alpha191_rank_strategy(
         },
         "evaluation": {"forward_return_horizons": [1, 3, 5, 10, 20], "quantiles": 5},
     }
+
+
+def build_alpha191_rank_strategy(alpha: str, **kwargs) -> dict[str, Any]:
+    """Alpha191兼容入口；参数合同由通用生成器统一校验。"""
+    if not _ALPHA_RE.fullmatch(str(alpha)) or not 1 <= int(str(alpha)[5:]) <= 191:
+        raise ValueError("alpha 编号须为 alpha001…alpha191")
+    return build_factor_rank_strategy(
+        alpha, f"factors.stock_daily_alpha191.{alpha}", **kwargs,
+    )
