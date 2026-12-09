@@ -239,8 +239,10 @@ universe:
     if(!box.classList.contains('hidden')){box.classList.add('hidden');button.setAttribute('aria-expanded','false');return;}
     const r=await apiFetch('/api/saas/saved-stock-pools/'+id,{redirectOn401:false}),d=await r.json();
     if(!r.ok||!d.ok) throw new Error(d.error||'历史快照加载失败');
-    const rows=(d.pool&&d.pool.history)||[];
-    box.innerHTML='<table class="tbl"><thead><tr><th>交易日</th><th class="num">候选</th><th class="num">命中</th><th class="num">命中变化</th><th>新增</th><th>移出</th></tr></thead><tbody>'
+    const rows=(d.pool&&d.pool.history)||[],leaders=(d.pool&&d.pool.streak_leaders)||[];
+    box.innerHTML=(leaders.length?'<h3>连续命中榜</h3><table class="tbl"><thead><tr><th>代码</th><th>名称</th><th class="num">连续命中快照数</th></tr></thead><tbody>'
+      +leaders.map(s=>'<tr><td>'+esc(s.ts_code)+'</td><td>'+esc(s.name||'—')+'</td><td class="num">'+metric(s.consecutive_snapshots)+'</td></tr>').join('')+'</tbody></table>':'')
+      +'<h3>快照对比</h3><table class="tbl"><thead><tr><th>交易日</th><th class="num">候选</th><th class="num">命中</th><th class="num">命中变化</th><th>新增</th><th>移出</th></tr></thead><tbody>'
       +rows.map((h,i)=>{const prev=rows[i+1];const delta=prev?Number(h.matched_count)-Number(prev.matched_count):null;return '<tr><td>'+esc(h.trade_date)+'</td><td class="num">'+metric(h.total_count)+'</td><td class="num">'+metric(h.matched_count)+'</td><td class="num">'+(delta==null?'—':(delta>0?'+':'')+delta)+'</td><td>'+diffCell(h.added)+'</td><td>'+diffCell(h.removed)+'</td></tr>';}).join('')
       +'</tbody></table>';
     box.classList.remove('hidden');button.setAttribute('aria-expanded','true');

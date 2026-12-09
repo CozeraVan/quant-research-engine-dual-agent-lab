@@ -2457,7 +2457,7 @@ def create_saas_app() -> Flask:
                 return jsonify({"ok": False, "error": "股票池不存在"}), 404
             history = conn.execute(text(
                 "SELECT trade_date::text AS trade_date,total_count,matched_count,"
-                "indicators,added,removed,created_at,updated_at "
+                "indicators,stocks,added,removed,created_at,updated_at "
                 "FROM saved_stock_pool_snapshots "
                 "WHERE pool_id=:id AND definition_hash=:h "
                 "ORDER BY trade_date DESC LIMIT 60"
@@ -2469,9 +2469,12 @@ def create_saas_app() -> Flask:
                 "WHERE pool_id=:id AND definition_hash=:h "
                 "ORDER BY trade_date DESC LIMIT 1"
             ), {"id": pool_id, "h": pool["definition_hash"]}).mappings().first()
+        from quant_research_engine.stock_pool import consecutive_hit_leaders
+
         item = dict(pool)
         item["latest"] = dict(latest) if latest else None
-        item["history"] = [dict(r) for r in history]
+        item["streak_leaders"] = consecutive_hit_leaders([dict(r) for r in history])
+        item["history"] = [{key: value for key, value in dict(r).items() if key != "stocks"} for r in history]
         return jsonify({"ok": True, "pool": _jsonable(item)})
 
     @app.delete("/api/saas/saved-stock-pools/<int:pool_id>")
@@ -2503,7 +2506,7 @@ def create_saas_app() -> Flask:
 
     @app.get("/api/saas/saved-stock-pools/<int:pool_id>/export.csv")
     def api_saved_stock_pool_export(pool_id: int) -> Any:
-        from quant_research_engine.stock_pool import saved_pool_csv
+        from quant_research_engine.stock_pool import consecutive_hit_leaders, saved_pool_csv
 
         engine = _get_engine(app)
         uid = _current_user_id(app, engine)
@@ -2517,14 +2520,16 @@ def create_saas_app() -> Flask:
             ), {"id": pool_id, "uid": uid}).mappings().first()
             if pool is None:
                 return jsonify({"ok": False, "error": "股票池不存在"}), 404
-            latest = conn.execute(text(
-                "SELECT indicators,stocks FROM saved_stock_pool_snapshots "
+            history = conn.execute(text(
+                "SELECT trade_date::text AS trade_date,indicators,stocks FROM saved_stock_pool_snapshots "
                 "WHERE pool_id=:id AND definition_hash=:h "
-                "ORDER BY trade_date DESC LIMIT 1"
-            ), {"id": pool_id, "h": pool["definition_hash"]}).mappings().first()
-        if latest is None:
+                "ORDER BY trade_date DESC LIMIT 60"
+            ), {"id": pool_id, "h": pool["definition_hash"]}).mappings().all()
+        if not history:
             return jsonify({"ok": False, "error": "股票池尚无真实快照"}), 404
-        text_csv = saved_pool_csv(dict(latest))
+        summary = dict(history[0])
+        summary["stocks"] = consecutive_hit_leaders([dict(r) for r in history], limit=None)
+        text_csv = saved_pool_csv(summary)
         return Response(
             text_csv, mimetype="text/csv",
             headers={"Content-Disposition": f'attachment; filename="stock_pool_{pool_id}.csv"'},

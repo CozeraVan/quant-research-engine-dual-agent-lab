@@ -59,6 +59,7 @@ class AlphaEvalConfig:
     end: date
     price_column: str = "close"
     batch_size: int = DEFAULT_BATCH_SIZE
+    ts_codes: list[str] | None = None
 
 
 def daily_rank_ic(
@@ -148,6 +149,12 @@ def summarize_factor_result(
         std = float(daily.std(ddof=1))
         if std > 0:
             row["icir"] = float(daily.mean()) / std
+    row["rank_ic_by_horizon"] = {
+        str(horizon): float(series.mean())
+        for horizon in FORWARD_HORIZONS
+        if len(series := daily_rank_ic(frame, factor, horizon, config.price_column)) > 0
+        and pd.notna(series.mean())
+    }
 
     if (
         row["mean_rank_ic"] is not None
@@ -186,7 +193,7 @@ def evaluate_alpha_factors(
             for factor in batch
         ]
         frame = assembler.build(
-            ts_codes=None,
+            ts_codes=config.ts_codes,
             start=config.start,
             end=config.end,
             market_fields=[config.price_column],

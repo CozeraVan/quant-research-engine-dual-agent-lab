@@ -1,5 +1,18 @@
 # Coding Handoff
 
+## 2026-12-09 Alpha191固定池训练/时间外研究驱动
+
+- `AlphaEvalConfig.ts_codes`默认None保持旧行为；研究驱动必须传codes-file。`summarize_factor_result`新增`rank_ic_by_horizon`，leaderboard既有列不变。
+- 新脚本`scripts/alpha191_campaign.py`：训练期IC锁定→写selection→训练/测试回测→summary.json/report.md/failures.json。候选方向只由5日IC符号决定，1/3/5日必须同号，按|5日IC|及因子名稳定排序。
+- `review_only`要求测试期回测成功、交易数>0、对上证超额>0，但`full_scale_allowed`恒false；不把样本结果冒充策略有效。
+- 验证：上述3个测试文件24 passed；真实5股零候选和完整回测分支均通过，完整证据`.tmp/alpha191-campaign-driver-full-smoke/`，ECS回滚`/tmp/qre-deploy-20261209T095043Z.bak`与`/tmp/qre-deploy-20261209T095051Z.bak`。
+
+## 2026-12-09 保存股票池连续命中
+
+- `stock_pool.py::consecutive_hit_leaders`为唯一计算函数；app详情返回`streak_leaders`并移除history内重复stocks，导出用`limit=None`保留原最新排序。
+- `stock_pool.html`历史展开先显示连续命中榜再显示既有快照对比；CSV新列位于收盘价后、指标列前。
+- 181项测试通过；公网匿名401与375px浏览器验收通过。ECS回滚`/tmp/qre-deploy-20261209T052932Z.bak`，未commit/push。
+
 ## 2026-12-09 ema_250_hfq_v2并存
 
 - indicators改动仅`factors/overlap_factors.py`、`config/factors.yaml`与新测试；旧EMA配置未动。QRE新增版本族规则、价格尺度分类、维修表过滤及游戏显式灰度环境开关。

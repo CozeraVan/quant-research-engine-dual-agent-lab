@@ -94,6 +94,27 @@ def build_pool_snapshot(result: dict[str, Any], previous: dict[str, Any] | None)
     }
 
 
+def consecutive_hit_leaders(history: list[dict[str, Any]], limit: int | None = 20) -> list[dict[str, Any]]:
+    """最新快照在前：计算当前股票连续命中的快照次数，移出后重进从1开始。"""
+    if not history:
+        return []
+    latest_stocks = [dict(stock) for stock in history[0].get("stocks") or [] if stock.get("ts_code")]
+    streaks = {str(stock["ts_code"]): 0 for stock in latest_stocks}
+    active = set(streaks)
+    for snapshot in history:
+        present = {str(stock.get("ts_code")) for stock in snapshot.get("stocks") or [] if stock.get("ts_code")}
+        for code in list(active):
+            if code in present:
+                streaks[code] += 1
+            else:
+                active.remove(code)
+        if not active:
+            break
+    leaders = [dict(stock, consecutive_snapshots=streaks[str(stock["ts_code"])]) for stock in latest_stocks]
+    leaders.sort(key=lambda stock: (-stock["consecutive_snapshots"], str(stock["ts_code"])))
+    return leaders if limit is None else leaders[:max(0, limit)]
+
+
 def _csv_cell(value: Any) -> str:
     """CSV 公式注入防护：文本单元格以 = + - @ 制表/回车开头时前置单引号。"""
     text = "" if value is None else str(value)
@@ -119,13 +140,14 @@ def saved_pool_csv(summary: dict[str, Any]) -> str:
         labels.append(label if seen[label] == 1 else f"{label}({seen[label]})")
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator="\n")
-    writer.writerow(["股票代码", "股票名称", "收盘价", *labels])
+    writer.writerow(["股票代码", "股票名称", "收盘价", "连续命中快照数", *labels])
     for stock in summary.get("stocks") or []:
         values = stock.get("indicator_values") or {}
         row = [
             _csv_cell(stock.get("ts_code")),
             _csv_cell(stock.get("name")),
             _csv_number(stock.get("close")),
+            int(stock.get("consecutive_snapshots") or 0),
         ]
         for item in indicators:
             row.append(_csv_number(values.get(item.get("key"))))

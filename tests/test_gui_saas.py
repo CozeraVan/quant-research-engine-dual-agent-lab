@@ -2162,6 +2162,15 @@ def test_saved_stock_pool_snapshots_are_real_idempotent_and_diffed(client):
     assert [h['trade_date'] for h in detail['history']] == ['2026-11-22', '2026-11-21']
     assert detail['latest']['added'] == [{'ts_code': '600000.SH', 'name': '浦发银行'}]
     assert detail['latest']['removed'] == [{'ts_code': '000001.SZ', 'name': '平安银行'}]
+    assert detail['streak_leaders'] == [{
+        'ts_code': '600000.SH', 'name': '浦发银行', 'close': 10.0,
+        'indicator_values': {
+            'factors.stock_daily_overlap_typical_price.ema_5': 10.2,
+            'factors.stock_daily_overlap_typical_price.ema_200': 9.9,
+        },
+        'consecutive_snapshots': 1,
+    }]
+    assert all('stocks' not in row for row in detail['history'])
 
 
 def test_saved_stock_pool_csv_export_is_private_and_guarded(client):
@@ -2182,7 +2191,7 @@ def test_saved_stock_pool_csv_export_is_private_and_guarded(client):
     assert response.status_code == 200
     assert response.headers['Content-Type'].startswith('text/csv')
     text = response.get_data(as_text=True)
-    assert '股票代码,股票名称,收盘价,指数移动均线(5),指数移动均线(200)' in text
+    assert '股票代码,股票名称,收盘价,连续命中快照数,指数移动均线(5),指数移动均线(200)' in text
     assert "'=cmd|calc" in text and '000001.SZ' in text
     assert client.get(f'/api/saas/saved-stock-pools/{pool_id}/export.csv',
                       headers={'X-User-Id': '2'}).status_code == 404

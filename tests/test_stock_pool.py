@@ -194,7 +194,7 @@ def test_saved_pool_csv_includes_indicator_columns_and_guards_formula_injection(
         }],
     })
     lines = text.lstrip("\ufeff").splitlines()
-    assert lines[0] == "股票代码,股票名称,收盘价,指数移动均线(5)"
+    assert lines[0] == "股票代码,股票名称,收盘价,连续命中快照数,指数移动均线(5)"
     assert "'=SUM(A1)" in lines[1]
     assert "000001.SZ" in lines[1] and "12.5" in lines[1] and "12.75" in lines[1]
 
