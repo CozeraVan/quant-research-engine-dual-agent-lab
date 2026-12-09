@@ -232,4 +232,4 @@ tushare 官方因子名 → 库内等价列（不重复建列）：
 
 P6 通道A新建列（11）：pctret_21/42/63/126/252（performance_close）；price_position_ir_60、days_down_up、price_dist、rsrs_18_200、macd_cn_12_26_9（momentum_close）。
 口径提醒：因子层为 hfq 尺度（CR-2026-10-11 方案A 设计），金标准比对必须按 hfq 口径（原始价 × adj_factor），不能直接对原始价。
-通道B（待做）：alpha_125/250/500/1000d_000300、alpha_528/792/1320d_000001 七个回归 Alpha + small_cap_reversal_21d（截面），走 alpha191 式面板管线。
+通道B（已于2026-10-19完成，2026-12-09复核）：alpha_125/250/500/1000d_000300、alpha_528/792/1320d_000001 七个回归 Alpha + small_cap_reversal_21d（截面），走 panel_factors 面板管线并接入日更；本节末尾旧“待做”表述仅保留为历史计划，以§0台账为准。

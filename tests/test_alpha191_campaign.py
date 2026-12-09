@@ -110,3 +110,67 @@ def test_cli_writes_selection_before_running_any_backtest(tmp_path, monkeypatch)
     assert len(events) == 2
     assert json.loads((output / "summary.json").read_text())["alpha001_high"]["oos_gate"] == "review_only"
     assert (output / "report.md").exists()
+
+
+def _initial_campaign(module, tmp_path, monkeypatch, *, selected=True):
+    codes = tmp_path / "codes.txt"
+    codes.write_text("000001.SZ\n600000.SH\n", encoding="utf-8")
+    monkeypatch.setattr(module, "create_store", lambda: object())
+    monkeypatch.setattr(module, "close_store", lambda store: None)
+    rows = [row("alpha001", [0.04, 0.05, 0.06])] if selected else []
+    monkeypatch.setattr(module, "evaluate_alpha_factors", lambda store, factors, config: rows)
+
+    class Result:
+        status = "ok"
+        error_message = ""
+
+    def fake_run(yaml_path, config):
+        target = config.output_base / yaml_path.stem
+        (target / "backtest").mkdir(parents=True, exist_ok=True)
+        (target / "research_run_manifest.json").write_text(json.dumps({"stages": {"backtest": "ok"}}), encoding="utf-8")
+        (target / "backtest" / "strategy_performance.json").write_text(json.dumps({
+            "strategy_total_return": 0.1, "excess_return_vs_benchmark": 0.02, "total_trade_count": 10,
+        }), encoding="utf-8")
+        return Result()
+
+    monkeypatch.setattr(module, "run_single_strategy", fake_run)
+    output = tmp_path / "campaign"
+    argv = [
+        "--factors", "alpha001", "--codes-file", str(codes),
+        "--train-start", "2024-01-01", "--train-end", "2024-12-31",
+        "--test-start", "2025-01-01", "--test-end", "2025-12-31",
+        "--output-dir", str(output),
+    ]
+    assert module.main(argv) == 0
+    return output, argv
+
+
+def test_resume_reuses_locked_selection_and_skips_completed(tmp_path, monkeypatch, capsys):
+    module = load_module()
+    output, argv = _initial_campaign(module, tmp_path, monkeypatch)
+    monkeypatch.setattr(module, "evaluate_alpha_factors", lambda *args: (_ for _ in ()).throw(AssertionError("不得重算IC")))
+    monkeypatch.setattr(module, "create_store", lambda: (_ for _ in ()).throw(AssertionError("不得连接DB")))
+    monkeypatch.setattr(module, "run_single_strategy", lambda *args: (_ for _ in ()).throw(AssertionError("完成阶段不得重跑")))
+    assert module.main([*argv, "--resume"]) == 0
+    logs = capsys.readouterr().out
+    assert "SKIP" in logs
+    assert "resume" in logs.lower()
+
+
+def test_resume_rejects_changed_fixed_universe_before_db(tmp_path, monkeypatch):
+    module = load_module()
+    output, argv = _initial_campaign(module, tmp_path, monkeypatch, selected=False)
+    monkeypatch.setattr(module, "create_store", lambda: (_ for _ in ()).throw(AssertionError("不得连接DB")))
+    (tmp_path / "codes.txt").write_text("000001.SZ\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="请求参数与request.json不一致"):
+        module.main([*argv, "--resume"])
+
+
+def test_resume_rejects_tampered_selection(tmp_path, monkeypatch):
+    module = load_module()
+    output, argv = _initial_campaign(module, tmp_path, monkeypatch, selected=False)
+    selection = json.loads((output / "selection.json").read_text())
+    selection["selected"] = [{"factor": "alpha191", "direction": "high"}]
+    (output / "selection.json").write_text(json.dumps(selection), encoding="utf-8")
+    with pytest.raises(ValueError, match="selection.json哈希"):
+        module.main([*argv, "--resume"])

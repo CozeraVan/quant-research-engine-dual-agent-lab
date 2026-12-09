@@ -1,5 +1,11 @@
 # Coding Handoff
 
+## 2026-12-09 Alpha191研究驱动进度与安全续跑
+
+- `request.schema_version=2`新增策略参数；比较时仅忽略created_at。首次selection写`selection.sha256`，resume先验请求和哈希，不重算IC。
+- `phase_complete`同时要求research manifest backtest=ok与绩效JSON有效；resume只跳过满足两项的阶段。YAML与锁定参数不一致直接失败。
+- 27项测试通过；真实5股续跑日志与产物`.tmp/alpha191-campaign-resume-smoke/`，ECS回滚`/tmp/qre-deploy-20261209T112934Z.bak`。
+
 ## 2026-12-09 Alpha191固定池训练/时间外研究驱动
 
 - `AlphaEvalConfig.ts_codes`默认None保持旧行为；研究驱动必须传codes-file。`summarize_factor_result`新增`rank_ic_by_horizon`，leaderboard既有列不变。

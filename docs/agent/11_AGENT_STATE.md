@@ -19,6 +19,14 @@ This file is the source of truth for single-agent workflow recovery.
 > 32 项远期/挂起任务（来自 §7、§8 N1–N4、§11.4/§11.7 与 19/20/21/22 专项文档）。
 > 只报 A–E 会让用户误以为「挂起任务又不见了」——已因此被质疑多次，禁止再犯。
 
+### 2026-12-09 Alpha191研究驱动进度与安全续跑（已部署，待验收）
+
+- --resume校验请求、selection SHA256与YAML；manifest+绩效完整才SKIP。27项测试通过，真实5股resume零重算，证据`.tmp/alpha191-campaign-resume-smoke/`，未commit/push。
+
+### 2026-12-09 因子通道B只读复核（DONE，旧待办销项）
+
+- 8列已于10-19入库并接日更，最新覆盖和独立公式复核通过；小市值1105只为20%组设计。证据`.tmp/channel-b-audit-20261209.json`。后续直接做固定池策略研究，禁止重复回填。
+
 ### 2026-12-09 Alpha191固定池时间外研究驱动（已部署，待验收）
 
 - `alpha191_campaign.py`把固定池、训练IC、候选锁定、训练/时间外回测与标准报告合并为单一命令；24项测试通过。真实5股全链路failures=0，014次年负超额rejected；不自动全量。证据`.tmp/alpha191-campaign-driver-full-smoke/`，未commit/push。

@@ -1,5 +1,19 @@
 # Task Handoff
 
+## 2026-12-09 Alpha191研究驱动进度与安全续跑（已部署，待验收）
+
+- `--resume`仅在请求与request.json完全一致且selection SHA256不变时生效；不重连DB、不重算IC、不重选候选。改变固定池/窗口/策略参数或篡改selection均拒绝。
+- 只有research manifest backtest=ok且绩效JSON可解析才SKIP；否则续跑该阶段。新增IC、锁定、START/DONE/SKIP及汇总日志，策略YAML参数不一致也拒绝。
+- 27项相关测试通过；真实5股首次train/test各41.8s/40.4s，resume两阶段均SKIP、failures=0。证据`.tmp/alpha191-campaign-resume-smoke/`。
+- 已部署ECS，健康检查200；回滚`/tmp/qre-deploy-20261209T112934Z.bak`。未commit/push。
+
+## 2026-12-09 因子通道B只读复核（DONE，旧待办销项）
+
+- 真实DB确认通道B已于2026-10-19完成并入日更，路线图“待做”为漂移。8个canonical均已注册；timer enabled/active，最近Result=success/exit=0，行情与circ_mv最新均为2026-12-09。
+- 最新5580股中，125/250/500/1000日沪深300 alpha覆盖5331/4976/4572/3869；528/792/1320日上证alpha覆盖4534/4291/3179，随窗口下降符合满窗及上市历史规则，不按缺数修复。
+- small_cap_reversal最新1105只，仅为最小市值20%组；独立截面复算max_diff=0、组外全NaN。两股alpha125各601点，独立慢公式max_diff≤7.589e-18、NaN mismatch=0。
+- 证据`.tmp/channel-b-audit-20261209.json`。无代码/写入/回填/回测；全历史极值扫描非必要已停止。后续只能复用现成列做固定池训练/时间外研究，不重复因子开发。
+
 ## 2026-12-09 Alpha191固定池时间外研究驱动（已部署，待验收）
 
 - 新`scripts/alpha191_campaign.py`统一固定池、训练期1/3/5日IC筛选、候选锁定、训练/时间外回测及标准报告；任何回测前落selection，测试期不重选，永不自动放行全量。

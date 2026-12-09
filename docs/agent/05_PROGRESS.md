@@ -1,3 +1,7 @@
+2026-12-09 Alpha191研究驱动进度与安全续跑已部署：新增--resume、request一致性、selection SHA256、manifest+绩效完成判据及阶段日志；27项测试通过，真实5股resume零DB/零重跑，failures=0。证据`.tmp/alpha191-campaign-resume-smoke/`，未commit/push。
+
+2026-12-09 因子通道B只读复核完成：8列早已入库并接日更，旧待办漂移已修正。最新125/250/500/1000日alpha覆盖5331/4976/4572/3869，其余三组4534/4291/3179；小市值反转1105只符合20%组设计。两股独立公式及截面复算全过，证据`.tmp/channel-b-audit-20261209.json`，无写入/回填/回测。
+
 2026-12-09 Alpha191固定池时间外研究驱动已部署：新`alpha191_campaign.py`固化训练IC筛选、候选先锁定、训练/次年回测和标准报告；24项测试通过。真实5股全链路完成，014训练+28.56%转次年−17.83%，rejected，未跑全量。证据`.tmp/alpha191-campaign-driver-full-smoke/`，未commit/push。
 
 2026-12-09 Alpha191第四批训练/时间外完成：014训练+31.50%转为次年−16.79%，020训练+22.23%转为次年−15.76%，均跨期失效，停止全量。固定100股，结果`.tmp/alpha191-batch4-smoke/summary.json`。

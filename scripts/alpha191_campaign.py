@@ -15,9 +15,11 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import sys
+import time
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -164,13 +166,52 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--train-end", required=True, type=date.fromisoformat)
     parser.add_argument("--test-start", required=True, type=date.fromisoformat)
     parser.add_argument("--test-end", required=True, type=date.fromisoformat)
-    parser.add_argument("--output-dir", required=True, type=Path, help="必须是不存在的新目录")
+    parser.add_argument("--output-dir", required=True, type=Path, help="新研究必须是不存在的新目录")
     parser.add_argument("--min-abs-ic", type=float, default=0.03)
     parser.add_argument("--max-selected", type=int, default=2)
     parser.add_argument("--holding-days", type=int, default=10)
     parser.add_argument("--stop-loss", type=float, default=0.08)
     parser.add_argument("--initial-cash", type=float, default=100_000)
+    parser.add_argument("--resume", action="store_true", help="按已锁定selection安全续跑，不重算IC")
     return parser.parse_args(argv)
+
+
+def build_request(args: argparse.Namespace, factors: list[str], codes: list[str]) -> dict[str, Any]:
+    return {
+        "schema_version": 2,
+        "factors": factors,
+        "codes": codes,
+        "train": {"start": str(args.train_start), "end": str(args.train_end)},
+        "test": {"start": str(args.test_start), "end": str(args.test_end)},
+        "selection": {"min_abs_ic": args.min_abs_ic, "max_selected": args.max_selected, "horizons": [1, 3, 5]},
+        "strategy": {
+            "holding_days": args.holding_days, "stop_loss": args.stop_loss,
+            "initial_cash": args.initial_cash, "engine_impl": "vectorized",
+            "benchmark_code": "000001.SH", "apply_stops": True,
+        },
+    }
+
+
+def selection_digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def phase_complete(output_dir: Path, key: str, phase: str) -> bool:
+    run_dir = output_dir / key / phase / key
+    perf_path = run_dir / "backtest" / "strategy_performance.json"
+    manifest_path = run_dir / "research_run_manifest.json"
+    if not perf_path.is_file() or not manifest_path.is_file():
+        return False
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        json.loads(perf_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return False
+    return manifest.get("stages", {}).get("backtest") == "ok"
+
+
+def log(message: str) -> None:
+    print(f"[campaign] {message}", flush=True)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -182,33 +223,46 @@ def main(argv: list[str] | None = None) -> int:
     codes = [line.strip() for line in args.codes_file.read_text(encoding="utf-8").splitlines() if line.strip()]
     if not codes or len(set(codes)) != len(codes):
         raise ValueError("固定股票池不得为空或包含重复代码")
-    if args.output_dir.exists():
-        raise ValueError(f"输出目录必须不存在，禁止覆盖：{args.output_dir}")
     if args.max_selected < 1 or args.min_abs_ic < 0:
         raise ValueError("max-selected至少为1，min-abs-ic不得为负")
+    if args.output_dir.exists() and not args.resume:
+        raise ValueError(f"输出目录必须不存在，禁止覆盖：{args.output_dir}")
+    if not args.output_dir.exists() and args.resume:
+        raise ValueError(f"续跑目录不存在：{args.output_dir}")
 
-    args.output_dir.mkdir(parents=True)
-    write_json(args.output_dir / "request.json", {
-        "schema_version": 1, "created_at": datetime.now(timezone.utc).isoformat(),
-        "factors": factors, "codes": codes,
-        "train": {"start": args.train_start, "end": args.train_end},
-        "test": {"start": args.test_start, "end": args.test_end},
-        "selection": {"min_abs_ic": args.min_abs_ic, "max_selected": args.max_selected, "horizons": [1, 3, 5]},
-    })
-    store = create_store()
-    try:
-        rows = evaluate_alpha_factors(store, factors, AlphaEvalConfig(
-            start=args.train_start, end=args.train_end, ts_codes=codes,
-        ))
-    finally:
-        close_store(store)
-    selected, audited = select_candidates(rows, min_abs_ic=args.min_abs_ic, max_selected=args.max_selected)
-    write_json(args.output_dir / "training_ic.json", rows)
-    write_json(args.output_dir / "selection.json", {
-        "selected": selected, "candidates": audited, "selection_locked_before_backtest": True,
-    })
+    request = build_request(args, factors, codes)
+    selection_path = args.output_dir / "selection.json"
+    digest_path = args.output_dir / "selection.sha256"
+    if args.resume:
+        saved_request = json.loads((args.output_dir / "request.json").read_text(encoding="utf-8"))
+        saved_request.pop("created_at", None)
+        if saved_request != request:
+            raise ValueError("续跑请求参数与request.json不一致，禁止改变固定池、窗口或策略参数")
+        if not digest_path.is_file() or selection_digest(selection_path) != digest_path.read_text(encoding="utf-8").strip():
+            raise ValueError("selection.json哈希校验失败，禁止续跑被修改的候选锁定文件")
+        selected = json.loads(selection_path.read_text(encoding="utf-8"))["selected"]
+        log(f"resume：请求与selection哈希校验通过，锁定{len(selected)}组，不重算IC")
+    else:
+        args.output_dir.mkdir(parents=True)
+        write_json(args.output_dir / "request.json", {"created_at": datetime.now(timezone.utc).isoformat(), **request})
+        log(f"训练期IC评估：{len(factors)}个候选，固定{len(codes)}股")
+        store = create_store()
+        try:
+            rows = evaluate_alpha_factors(store, factors, AlphaEvalConfig(
+                start=args.train_start, end=args.train_end, ts_codes=codes,
+            ))
+        finally:
+            close_store(store)
+        selected, audited = select_candidates(rows, min_abs_ic=args.min_abs_ic, max_selected=args.max_selected)
+        write_json(args.output_dir / "training_ic.json", rows)
+        write_json(selection_path, {
+            "selected": selected, "candidates": audited, "selection_locked_before_backtest": True,
+        })
+        digest_path.write_text(selection_digest(selection_path) + "\n", encoding="utf-8")
+        log(f"候选已锁定：{len(selected)}组；selection.sha256已写入")
     if not selected:
         (args.output_dir / "report.md").write_text("# Alpha191 固定池时间外研究\n\n无训练期IC合格候选，未运行回测。\n", encoding="utf-8")
+        log("无合格候选，未运行回测")
         return 0
 
     failures = []
@@ -219,23 +273,34 @@ def main(argv: list[str] | None = None) -> int:
             candidate["factor"], direction=candidate["direction"],
             holding_days=args.holding_days, stop_loss_pct=args.stop_loss, name=f"{key}_rank",
         )
-        yaml_path.write_text(yaml.safe_dump(raw, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        strategy_text = yaml.safe_dump(raw, allow_unicode=True, sort_keys=False)
+        if yaml_path.exists() and yaml_path.read_text(encoding="utf-8") != strategy_text:
+            raise ValueError(f"策略YAML与锁定参数不一致：{yaml_path}")
+        yaml_path.write_text(strategy_text, encoding="utf-8")
         for phase, start, end in (
             ("train", args.train_start, args.train_end),
             ("test", args.test_start, args.test_end),
         ):
+            if args.resume and phase_complete(args.output_dir, key, phase):
+                log(f"SKIP {key} {phase}：manifest=ok且绩效产物完整")
+                continue
+            log(f"START {key} {phase}：{start}～{end}，{len(codes)}股")
+            started = time.perf_counter()
             result = run_single_strategy(yaml_path, BatchRunConfig(
                 output_base=args.output_dir / key / phase, start=start, end=end,
                 codes=codes, initial_cash=args.initial_cash, engine_impl="vectorized",
                 include_full_market=True, benchmark_table="reference.index_daily",
                 benchmark_code="000001.SH", apply_stops=True,
             ))
+            elapsed = time.perf_counter() - started
+            log(f"DONE {key} {phase}：status={result.status}，{elapsed:.1f}s")
             if result.status != "ok":
                 failures.append({"candidate": key, "phase": phase, "status": result.status, "error": result.error_message})
     summary = summarize_backtests(args.output_dir, selected)
     write_json(args.output_dir / "summary.json", summary)
     write_json(args.output_dir / "failures.json", failures)
     write_report(args.output_dir / "report.md", summary)
+    log(f"汇总完成：failures={len(failures)}，report={args.output_dir / 'report.md'}")
     return 1 if failures else 0
 
 
