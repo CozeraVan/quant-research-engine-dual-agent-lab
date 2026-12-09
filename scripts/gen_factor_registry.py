@@ -57,7 +57,7 @@ PRICE_BASIS_ZH = {
 
 # 均线/价格类族 → overlay 主图（与 factor-layout.js OVERLAY_RE 同族）
 OVERLAY_MA_FAMILIES = {
-    "ema", "sma", "wma", "dema", "tema", "hma", "kama", "alma", "fwma", "pwma",
+    "ema", "ema_hfq_v2", "sma", "wma", "dema", "tema", "hma", "kama", "alma", "fwma", "pwma",
     "sinwma", "swma", "zl_ema", "zlma", "trima", "jma", "vidya", "rma",
     "midpoint", "midprice", "wcp", "vwap_d", "hl2", "hlc3", "ohlc4",
 }
@@ -77,7 +77,7 @@ TRIPLE_OUTPUT_ROLE = {"dif": "main", "signal": "signal", "hist": "hist"}
 # 其他家族同副图（family → (group, role)）
 FAMILY_PANEL_MAP = {
     "kdj_k": ("kdj", "k"), "kdj_d": ("kdj", "d"), "kdj_j": ("kdj", "j"),
-    "stochk": ("stoch", "k"), "stochd": ("stoch", "d"), "stochh": ("stoch", "hist"),
+    "stochk": ("stoch", "k"), "stochd": ("stoch", "d"), "stochh": ("stoch", "hist"), "stochj": ("stoch", "j"),
     "stochrsik": ("stochrsi", "k"), "stochrsid": ("stochrsi", "d"),
     "aroond": ("aroon", "down"), "aroonu": ("aroon", "up"),
     "vtxp": ("vortex", "up"), "vtxm": ("vortex", "down"),
@@ -169,6 +169,9 @@ MARKET_FIELDS: dict[str, dict[str, Any]] = {
 
 FAMILY_RULES: list[dict[str, Any]] = [
     # ---- 均线 / 重叠 ----
+    {"family": "ema_hfq_v2", "zh_base": "指数移动均线·HFQv2",
+     "pattern": r"^ema_(?P<period>\d+)_hfq_v2$", "param_order": ["period"],
+     "aliases": [], "default_params": {}, "common_periods": []},
     {"family": "ema", "abbr": "EMA", "zh_base": "指数移动均线",
      "pattern": r"^ema_(?P<period>\d+)$", "param_order": ["period"],
      "family_tokens": ["指数均线"],
@@ -400,6 +403,9 @@ FAMILY_RULES: list[dict[str, Any]] = [
      "param_order": ["fast", "slow", "signal"], "aliases": [], "default_params": {}, "common": True},
     {"family": "stochh", "abbr": "STOCHH", "zh_base": "随机指标 H 值",
      "pattern": r"^stochh_(?P<fast>\d+)_(?P<slow>\d+)_(?P<signal>\d+)$",
+     "param_order": ["fast", "slow", "signal"], "aliases": [], "default_params": {}, "common": True},
+    {"family": "stochj", "abbr": "STOCHJ", "zh_base": "随机指标 J 值",
+     "pattern": r"^stoch_j_(?P<fast>\d+)_(?P<slow>\d+)_(?P<signal>\d+)$",
      "param_order": ["fast", "slow", "signal"], "aliases": [], "default_params": {}, "common": True},
     {"family": "stochrsik", "abbr": "STOCHRSIK", "zh_base": "StochRSI K 值",
      "pattern": r"^stochrsik_(?P<rsi>\d+)_(?P<stoch>\d+)_(?P<fast>\d+)_(?P<slow>\d+)$",

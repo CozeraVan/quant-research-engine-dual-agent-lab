@@ -44,7 +44,7 @@ PRICE_BASIS_ZH = {
 # 与因子同口径，因此本分类只用于 GUI/游戏呈现，不改变回测语义。
 PRICE_SCALED_FAMILIES = frozenset(
     "ldecay wcp hlc3 vwap_d ohlc4 ha hl2 midpoint midprice tema zl_ema pbo fwma jma dema "
-    "hma bbm alma linreg agl wma ema vwma kama bbl its superts bbu sma agt swma trima pwma "
+    "hma bbm alma linreg agl wma ema ema_hfq_v2 vwma kama bbl its superts bbu sma agt swma trima pwma "
     "dcl llv rma t3 supertl dcm sinwma hhv kcbe kcb hilos hilol kcu kcue agj kcle kcl accbm "
     "dd accbu iks accbl hilo dcu ht_tl cksps median qtl ckspl supert ics isa isb vidya "
     "tos_stdevall atr stdev mad high_low dpo slope macd macds macdh macd_cn apo mom".split()

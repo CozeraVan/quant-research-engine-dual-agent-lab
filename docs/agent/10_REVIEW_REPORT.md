@@ -1,5 +1,12 @@
 # Review Report
 
+## 2026-12-09 ema_250_hfq_v2并存自审
+
+- Review Status：PASS，无Required Fixes。旧列未UPDATE/换名，历史复现与公网游戏默认保持；新列由已审计shadow导入而非再次全市场计算。
+- 全量行数、非空、股票数、日期、逐值和缺行审计通过；QRE 212项与定向91/85项、indicators目标5项通过。公网新canonical可见，真实DB游戏新列1282点误报0。
+- 同局其他旧因子共5点差异单列，未借此扩大修复范围。`test_repair_plan.py`2项既有baseline断言失败与本次overlap无关，未宣称全套全绿。
+- 滚动日志已确认线上配置生效，无需安装。部署待人工验收，未commit/push。
+
 ## 2026-12-09 《我不是股神》入场页与本地战绩自审
 
 - Review Status：PASS，无Required Fixes。规则96字、缓存去重/上限/异常退化、历史展示和返回路径均有验证。

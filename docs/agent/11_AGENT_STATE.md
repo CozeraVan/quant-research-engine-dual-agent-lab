@@ -19,6 +19,12 @@ This file is the source of truth for single-agent workflow recovery.
 > 32 项远期/挂起任务（来自 §7、§8 N1–N4、§11.4/§11.7 与 19/20/21/22 专项文档）。
 > 只报 A–E 会让用户误以为「挂起任务又不见了」——已因此被质疑多次，禁止再犯。
 
+### 2026-12-09 ema_250_hfq_v2并存与滚动日志（已部署，待验收）
+
+- 新列15,027,477行/5869只导入，shadow逐值mismatch=0；registry/NL/SaaS目录和日更已上线。真实DB游戏灰度1282点误报0，公网默认仍旧EMA250，灰度仅显式env开启。
+- 目录同步补齐STOCH J并过滤维修审计表，900/900中文字段。证据`.tmp/ema250-hfq-v2-import-audit-20261209.json`和`.tmp/ema250-hfq-v2-game-smoke.json`。
+- 滚动unit已有`PYTHONUNBUFFERED=1`且verify通过，不再安装或手动触发。未commit/push。
+
 ### 2026-12-09 《我不是股神》入场页与本地战绩（已部署）
 
 - 96字规则、50局紧凑缓存、历史表与返回入口完成；80 passed/14 skipped、TV全绿、250回合与375px验收通过。公网8092已生效，未commit/push。

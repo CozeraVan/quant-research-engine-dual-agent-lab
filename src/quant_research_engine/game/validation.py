@@ -17,7 +17,7 @@ REL_TOLERANCE = 2e-3
 # 之后的任何单点异常仍逐项计数，避免把真实错位/缺数据一并隐藏。
 EMA_SEED_WARMUP_MULTIPLIER = 4
 
-_EMA_RE = re.compile(r"^ema_(\d+)$")
+_EMA_RE = re.compile(r"^ema_(\d+)(?:_hfq_v2)?$")
 _SMA_RE = re.compile(r"^sma_(\d+)$")
 _BOLL_RE = re.compile(r"^(bbl|bbm|bbu)_(\d+)_([0-9.]+)")
 

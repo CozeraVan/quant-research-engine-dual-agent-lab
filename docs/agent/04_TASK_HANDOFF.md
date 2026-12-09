@@ -1,5 +1,13 @@
 # Task Handoff
 
+## 2026-12-09 ema_250_hfq_v2并存落地（已部署，待人工验收）
+
+- indicators新增`EMAHFQV2Factor`与close/250日更配置；旧`ema_250`未改。新列从既有全市场shadow导入，15,027,477行/13,585,725非空/5869只，逐值mismatch=0、缺行0，未重算全市场。证据`.tmp/ema250-hfq-v2-import-audit-20261209.json`。
+- registry/NL/SaaS目录已含新canonical；同步补齐`stoch_j_9_3_3`命名并过滤`_repair_audit_`维修表，最终900/900中文字段、无失效canonical。公网API可见新列。
+- 游戏默认仍是旧EMA250；只有`QRE_GAME_EMA250_CANONICAL=factors.stock_daily_overlap_close.ema_250_hfq_v2`时灰度替换。真实DB开局新列1282点、max_abs=4.32e-05、mismatch=0；同局5个其他旧因子各1点差异，未纳入本轮。证据`.tmp/ema250-hfq-v2-game-smoke.json`。
+- QRE 212项、registry/stock pool 91项、游戏/价格口径85项通过；indicators目标5项通过。`test_repair_plan.py`2项既有基线断言因后续统计因子扩展失败，与本轮overlap改动无关，未改断言。
+- 滚动日志线上unit已有`PYTHONUNBUFFERED=1`，systemd verify通过且既有成功日志完整；未重复安装、未手动触发全118。代码均已部署ECS，公网游戏默认不变，未commit/push。
+
 ## 2026-12-09 《我不是股神》入场页与本地战绩（已部署）
 
 - 入场页含标题、时长/资金设置与96字规则；终局按game id去重缓存最多50局，含标的、区间、收益、回撤、权益、磨损和交易次数，不缓存K线。

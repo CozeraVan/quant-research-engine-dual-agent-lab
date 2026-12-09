@@ -1,6 +1,6 @@
 {
  "version": "1.0",
- "generated_at": "2026-11-25T08:02:27.322239+00:00",
+ "generated_at": "2026-12-09T05:05:53.959496+00:00",
  "source": "configs/factor_catalog_llm.json（因子库列快照）",
  "price_basis_preference": [
   "close",
@@ -121,13 +121,13 @@
    "category": "momentum",
    "price_basis": "close",
    "price_basis_zh": "收盘价",
-   "columns": 104
+   "columns": 105
   },
   "stock_daily_overlap_close": {
    "category": "overlap",
    "price_basis": "close",
    "price_basis_zh": "收盘价",
-   "columns": 88
+   "columns": 89
   },
   "stock_daily_overlap_typical_price": {
    "category": "overlap",
@@ -191,6 +191,17 @@
   }
  },
  "families": {
+  "ema_hfq_v2": {
+   "abbr": null,
+   "zh_base": "指数移动均线·HFQv2",
+   "default_output": null,
+   "default_params": {},
+   "param_order": [
+    "period"
+   ],
+   "aliases": [],
+   "family_tokens": []
+  },
   "ema": {
    "abbr": "EMA",
    "zh_base": "指数移动均线",
@@ -1161,6 +1172,19 @@
   "stochh": {
    "abbr": "STOCHH",
    "zh_base": "随机指标 H 值",
+   "default_output": null,
+   "default_params": {},
+   "param_order": [
+    "fast",
+    "slow",
+    "signal"
+   ],
+   "aliases": [],
+   "family_tokens": []
+  },
+  "stochj": {
+   "abbr": "STOCHJ",
+   "zh_base": "随机指标 J 值",
    "default_output": null,
    "default_params": {},
    "param_order": [
@@ -17747,6 +17771,38 @@
    }
   },
   {
+   "table": "stock_daily_momentum_close",
+   "column": "stoch_j_9_3_3",
+   "canonical": "factors.stock_daily_momentum_close.stoch_j_9_3_3",
+   "category": "momentum",
+   "price_basis": "close",
+   "family": "stochj",
+   "output": null,
+   "params": {
+    "fast": 9,
+    "slow": 3,
+    "signal": 3
+   },
+   "zh": "随机指标 J 值(9,3,3)",
+   "aliases": [
+    "stoch_j_9_3_3",
+    "STOCHJ(9,3,3)"
+   ],
+   "common": true,
+   "core": false,
+   "display": {
+    "chart_type": "pane",
+    "panel_id": "stoch:stock_daily_momentum_close:9_3_3:close",
+    "role": "j",
+    "series_type": "line",
+    "axis": "value",
+    "precision": 2,
+    "color": "#2A9D8F",
+    "price_basis": "close",
+    "render_order": 2
+   }
+  },
+  {
    "table": "stock_daily_overlap_close",
    "column": "agj_13_8_5",
    "canonical": "factors.stock_daily_overlap_close.agj_13_8_5",
@@ -17963,9 +18019,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#E8A33D",
+    "color": "#2A9D8F",
     "price_basis": "close",
-    "render_order": 15
+    "render_order": 16
    }
   },
   {
@@ -17994,9 +18050,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#2A9D8F",
+    "color": "#6750A4",
     "price_basis": "close",
-    "render_order": 16
+    "render_order": 17
    }
   },
   {
@@ -18025,9 +18081,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#6750A4",
+    "color": "#E8A33D",
     "price_basis": "close",
-    "render_order": 17
+    "render_order": 18
    }
   },
   {
@@ -18056,9 +18112,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#E8A33D",
+    "color": "#2A9D8F",
     "price_basis": "close",
-    "render_order": 18
+    "render_order": 19
    }
   },
   {
@@ -18083,9 +18139,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#2A9D8F",
+    "color": "#6750A4",
     "price_basis": "close",
-    "render_order": 19
+    "render_order": 20
    }
   },
   {
@@ -18110,9 +18166,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#6750A4",
+    "color": "#E8A33D",
     "price_basis": "close",
-    "render_order": 20
+    "render_order": 21
    }
   },
   {
@@ -18141,9 +18197,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#E8A33D",
+    "color": "#2A9D8F",
     "price_basis": "close",
-    "render_order": 21
+    "render_order": 22
    }
   },
   {
@@ -18168,9 +18224,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#6750A4",
+    "color": "#E8A33D",
     "price_basis": "close",
-    "render_order": 23
+    "render_order": 24
    }
   },
   {
@@ -18195,9 +18251,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#2A9D8F",
+    "color": "#6750A4",
     "price_basis": "close",
-    "render_order": 25
+    "render_order": 26
    }
   },
   {
@@ -18222,9 +18278,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#E8A33D",
+    "color": "#2A9D8F",
     "price_basis": "close",
-    "render_order": 27
+    "render_order": 28
    }
   },
   {
@@ -18249,9 +18305,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#6750A4",
+    "color": "#E8A33D",
     "price_basis": "close",
-    "render_order": 29
+    "render_order": 30
    }
   },
   {
@@ -18276,9 +18332,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#2A9D8F",
+    "color": "#6750A4",
     "price_basis": "close",
-    "render_order": 31
+    "render_order": 32
    }
   },
   {
@@ -18309,9 +18365,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#E8A33D",
+    "color": "#2A9D8F",
     "price_basis": "close",
-    "render_order": 33
+    "render_order": 34
    }
   },
   {
@@ -18345,9 +18401,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#2A9D8F",
+    "color": "#6750A4",
     "price_basis": "close",
-    "render_order": 34
+    "render_order": 35
    }
   },
   {
@@ -18379,9 +18435,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#E8A33D",
+    "color": "#2A9D8F",
     "price_basis": "close",
-    "render_order": 36
+    "render_order": 37
    }
   },
   {
@@ -18410,9 +18466,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#2A9D8F",
+    "color": "#6750A4",
     "price_basis": "close",
-    "render_order": 37
+    "render_order": 38
    }
   },
   {
@@ -18441,9 +18497,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#6750A4",
+    "color": "#E8A33D",
     "price_basis": "close",
-    "render_order": 38
+    "render_order": 39
    }
   },
   {
@@ -18468,9 +18524,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#E8A33D",
+    "color": "#2A9D8F",
     "price_basis": "close",
-    "render_order": 39
+    "render_order": 40
    }
   },
   {
@@ -18499,9 +18555,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#2A9D8F",
+    "color": "#6750A4",
     "price_basis": "close",
-    "render_order": 46
+    "render_order": 47
    }
   },
   {
@@ -18530,9 +18586,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#6750A4",
+    "color": "#E8A33D",
     "price_basis": "close",
-    "render_order": 47
+    "render_order": 48
    }
   },
   {
@@ -18561,9 +18617,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#E8A33D",
+    "color": "#2A9D8F",
     "price_basis": "close",
-    "render_order": 48
+    "render_order": 49
    }
   },
   {
@@ -18592,9 +18648,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#2A9D8F",
+    "color": "#6750A4",
     "price_basis": "close",
-    "render_order": 49
+    "render_order": 50
    }
   },
   {
@@ -18624,9 +18680,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#E8A33D",
+    "color": "#2A9D8F",
     "price_basis": "close",
-    "render_order": 63
+    "render_order": 64
    }
   },
   {
@@ -18656,9 +18712,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#6750A4",
+    "color": "#E8A33D",
     "price_basis": "close",
-    "render_order": 65
+    "render_order": 66
    }
   },
   {
@@ -18688,9 +18744,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#2A9D8F",
+    "color": "#6750A4",
     "price_basis": "close",
-    "render_order": 67
+    "render_order": 68
    }
   },
   {
@@ -18720,9 +18776,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#E8A33D",
+    "color": "#2A9D8F",
     "price_basis": "close",
-    "render_order": 69
+    "render_order": 70
    }
   },
   {
@@ -18751,9 +18807,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#2A9D8F",
+    "color": "#6750A4",
     "price_basis": "close",
-    "render_order": 70
+    "render_order": 71
    }
   },
   {
@@ -18783,9 +18839,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#6750A4",
+    "color": "#E8A33D",
     "price_basis": "close",
-    "render_order": 71
+    "render_order": 72
    }
   },
   {
@@ -18814,9 +18870,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#E8A33D",
+    "color": "#2A9D8F",
     "price_basis": "close",
-    "render_order": 72
+    "render_order": 73
    }
   },
   {
@@ -18845,9 +18901,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#2A9D8F",
+    "color": "#6750A4",
     "price_basis": "close",
-    "render_order": 76
+    "render_order": 77
    }
   },
   {
@@ -18880,9 +18936,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#6750A4",
+    "color": "#E8A33D",
     "price_basis": "close",
-    "render_order": 77
+    "render_order": 78
    }
   },
   {
@@ -18912,9 +18968,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#E8A33D",
+    "color": "#2A9D8F",
     "price_basis": "close",
-    "render_order": 78
+    "render_order": 79
    }
   },
   {
@@ -18946,9 +19002,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#2A9D8F",
+    "color": "#6750A4",
     "price_basis": "close",
-    "render_order": 82
+    "render_order": 83
    }
   },
   {
@@ -18973,9 +19029,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#6750A4",
+    "color": "#E8A33D",
     "price_basis": "close",
-    "render_order": 83
+    "render_order": 84
    }
   },
   {
@@ -19004,9 +19060,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#E8A33D",
+    "color": "#2A9D8F",
     "price_basis": "close",
-    "render_order": 84
+    "render_order": 85
    }
   },
   {
@@ -19038,9 +19094,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#E8A33D",
+    "color": "#2A9D8F",
     "price_basis": "close",
-    "render_order": 87
+    "render_order": 88
    }
   },
   {
@@ -19065,9 +19121,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#E8A33D",
+    "color": "#2A9D8F",
     "price_basis": "close",
-    "render_order": 81
+    "render_order": 82
    }
   },
   {
@@ -19206,9 +19262,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#2A9D8F",
+    "color": "#6750A4",
     "price_basis": "close",
-    "render_order": 13
+    "render_order": 14
    }
   },
   {
@@ -19237,9 +19293,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#6750A4",
+    "color": "#E8A33D",
     "price_basis": "close",
-    "render_order": 14
+    "render_order": 15
    }
   },
   {
@@ -19364,9 +19420,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#E8A33D",
+    "color": "#2A9D8F",
     "price_basis": "close",
-    "render_order": 12
+    "render_order": 13
    }
   },
   {
@@ -19401,9 +19457,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#2A9D8F",
+    "color": "#6750A4",
     "price_basis": "close",
-    "render_order": 22
+    "render_order": 23
    }
   },
   {
@@ -19428,9 +19484,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#E8A33D",
+    "color": "#2A9D8F",
     "price_basis": "close",
-    "render_order": 24
+    "render_order": 25
    }
   },
   {
@@ -19455,9 +19511,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#6750A4",
+    "color": "#E8A33D",
     "price_basis": "close",
-    "render_order": 26
+    "render_order": 27
    }
   },
   {
@@ -19482,9 +19538,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#2A9D8F",
+    "color": "#6750A4",
     "price_basis": "close",
-    "render_order": 28
+    "render_order": 29
    }
   },
   {
@@ -19509,9 +19565,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#E8A33D",
+    "color": "#2A9D8F",
     "price_basis": "close",
-    "render_order": 30
+    "render_order": 31
    }
   },
   {
@@ -19536,9 +19592,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#6750A4",
+    "color": "#E8A33D",
     "price_basis": "close",
-    "render_order": 32
+    "render_order": 33
    }
   },
   {
@@ -19569,9 +19625,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#6750A4",
+    "color": "#E8A33D",
     "price_basis": "close",
-    "render_order": 35
+    "render_order": 36
    }
   },
   {
@@ -19599,9 +19655,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#2A9D8F",
+    "color": "#6750A4",
     "price_basis": "close",
-    "render_order": 40
+    "render_order": 41
    }
   },
   {
@@ -19629,9 +19685,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#6750A4",
+    "color": "#E8A33D",
     "price_basis": "close",
-    "render_order": 41
+    "render_order": 42
    }
   },
   {
@@ -19659,9 +19715,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#E8A33D",
+    "color": "#2A9D8F",
     "price_basis": "close",
-    "render_order": 42
+    "render_order": 43
    }
   },
   {
@@ -19689,9 +19745,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#2A9D8F",
+    "color": "#6750A4",
     "price_basis": "close",
-    "render_order": 43
+    "render_order": 44
    }
   },
   {
@@ -19719,9 +19775,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#6750A4",
+    "color": "#E8A33D",
     "price_basis": "close",
-    "render_order": 44
+    "render_order": 45
    }
   },
   {
@@ -19749,9 +19805,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#E8A33D",
+    "color": "#2A9D8F",
     "price_basis": "close",
-    "render_order": 45
+    "render_order": 46
    }
   },
   {
@@ -19780,9 +19836,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#6750A4",
+    "color": "#E8A33D",
     "price_basis": "close",
-    "render_order": 50
+    "render_order": 51
    }
   },
   {
@@ -19823,9 +19879,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#E8A33D",
+    "color": "#2A9D8F",
     "price_basis": "close",
-    "render_order": 51
+    "render_order": 52
    }
   },
   {
@@ -19854,9 +19910,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#2A9D8F",
+    "color": "#6750A4",
     "price_basis": "close",
-    "render_order": 52
+    "render_order": 53
    }
   },
   {
@@ -19885,9 +19941,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#E8A33D",
+    "color": "#2A9D8F",
     "price_basis": "close",
-    "render_order": 54
+    "render_order": 55
    }
   },
   {
@@ -19916,9 +19972,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#2A9D8F",
+    "color": "#6750A4",
     "price_basis": "close",
-    "render_order": 55
+    "render_order": 56
    }
   },
   {
@@ -19947,9 +20003,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#2A9D8F",
+    "color": "#6750A4",
     "price_basis": "close",
-    "render_order": 58
+    "render_order": 59
    }
   },
   {
@@ -19978,9 +20034,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#6750A4",
+    "color": "#E8A33D",
     "price_basis": "close",
-    "render_order": 59
+    "render_order": 60
    }
   },
   {
@@ -20010,9 +20066,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#6750A4",
+    "color": "#E8A33D",
     "price_basis": "close",
-    "render_order": 62
+    "render_order": 63
    }
   },
   {
@@ -20042,9 +20098,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#2A9D8F",
+    "color": "#6750A4",
     "price_basis": "close",
-    "render_order": 64
+    "render_order": 65
    }
   },
   {
@@ -20074,9 +20130,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#E8A33D",
+    "color": "#2A9D8F",
     "price_basis": "close",
-    "render_order": 66
+    "render_order": 67
    }
   },
   {
@@ -20106,9 +20162,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#6750A4",
+    "color": "#E8A33D",
     "price_basis": "close",
-    "render_order": 68
+    "render_order": 69
    }
   },
   {
@@ -20140,9 +20196,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#2A9D8F",
+    "color": "#6750A4",
     "price_basis": "close",
-    "render_order": 73
+    "render_order": 74
    }
   },
   {
@@ -20171,9 +20227,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#6750A4",
+    "color": "#E8A33D",
     "price_basis": "close",
-    "render_order": 74
+    "render_order": 75
    }
   },
   {
@@ -20205,9 +20261,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#2A9D8F",
+    "color": "#6750A4",
     "price_basis": "close",
-    "render_order": 85
+    "render_order": 86
    }
   },
   {
@@ -20236,9 +20292,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#6750A4",
+    "color": "#E8A33D",
     "price_basis": "close",
-    "render_order": 86
+    "render_order": 87
    }
   },
   {
@@ -20267,9 +20323,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#6750A4",
+    "color": "#E8A33D",
     "price_basis": "close",
-    "render_order": 53
+    "render_order": 54
    }
   },
   {
@@ -20298,9 +20354,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#6750A4",
+    "color": "#E8A33D",
     "price_basis": "close",
-    "render_order": 56
+    "render_order": 57
    }
   },
   {
@@ -20329,9 +20385,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#E8A33D",
+    "color": "#2A9D8F",
     "price_basis": "close",
-    "render_order": 57
+    "render_order": 58
    }
   },
   {
@@ -20360,9 +20416,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#E8A33D",
+    "color": "#2A9D8F",
     "price_basis": "close",
-    "render_order": 60
+    "render_order": 61
    }
   },
   {
@@ -20391,9 +20447,9 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#2A9D8F",
+    "color": "#6750A4",
     "price_basis": "close",
-    "render_order": 61
+    "render_order": 62
    }
   },
   {
@@ -20422,9 +20478,39 @@
     "series_type": "line",
     "axis": "price",
     "precision": 2,
-    "color": "#6750A4",
+    "color": "#E8A33D",
     "price_basis": "close",
-    "render_order": 80
+    "render_order": 81
+   }
+  },
+  {
+   "table": "stock_daily_overlap_close",
+   "column": "ema_250_hfq_v2",
+   "canonical": "factors.stock_daily_overlap_close.ema_250_hfq_v2",
+   "category": "overlap",
+   "price_basis": "close",
+   "family": "ema_hfq_v2",
+   "output": null,
+   "params": {
+    "period": 250
+   },
+   "zh": "指数移动均线·HFQv2",
+   "aliases": [
+    "ema_250_hfq_v2",
+    "250日指数移动均线·HFQv2"
+   ],
+   "common": false,
+   "core": false,
+   "display": {
+    "chart_type": "overlay",
+    "panel_id": null,
+    "role": "line",
+    "series_type": "line",
+    "axis": "price",
+    "precision": 2,
+    "color": "#E8A33D",
+    "price_basis": "close",
+    "render_order": 12
    }
   },
   {

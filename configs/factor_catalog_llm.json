@@ -531,7 +531,8 @@
   "small_cap_reversal_21d",
   "macd_3_10_16",
   "macdh_3_10_16",
-  "macds_3_10_16"
+  "macds_3_10_16",
+  "stoch_j_9_3_3"
  ],
  "stock_daily_overlap_close": [
   "ts_code",
@@ -621,7 +622,8 @@
   "sma_52",
   "sma_7",
   "sma_9",
-  "vidya_20"
+  "vidya_20",
+  "ema_250_hfq_v2"
  ],
  "stock_daily_overlap_typical_price": [
   "ts_code",

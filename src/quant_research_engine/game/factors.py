@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from functools import lru_cache
 
@@ -35,6 +36,18 @@ DEFAULT_CANONICALS = (
     "factors.stock_daily_volatility_close.bbm_20_2_0_2_0",
     "factors.stock_daily_volatility_close.bbu_20_2_0_2_0",
 )
+_LEGACY_EMA250 = "factors.stock_daily_overlap_close.ema_250"
+_VERSIONED_EMA250 = "factors.stock_daily_overlap_close.ema_250_hfq_v2"
+
+
+def default_canonicals() -> tuple[str, ...]:
+    """默认保持旧列；仅显式灰度环境替换EMA250，其他因子不变。"""
+    selected = os.environ.get("QRE_GAME_EMA250_CANONICAL", _LEGACY_EMA250)
+    if selected not in {_LEGACY_EMA250, _VERSIONED_EMA250}:
+        raise ValueError("QRE_GAME_EMA250_CANONICAL只允许旧EMA250或ema_250_hfq_v2")
+    return tuple(selected if item == _LEGACY_EMA250 else item for item in DEFAULT_CANONICALS)
+
+
 # 因子表按 hfq 口径（原始价 × adj_factor）落库，游戏 K 线按固定锚点前复权；
 # 下列族的输出是价格或价格差，必须除以会话锚点才能与 K 线同尺度。
 # 分类单一来源：gui.factor_registry（GUI 呈现层与游戏共用，避免两处漂移）。

@@ -1,5 +1,11 @@
 # Coding Handoff
 
+## 2026-12-09 ema_250_hfq_v2并存
+
+- indicators改动仅`factors/overlap_factors.py`、`config/factors.yaml`与新测试；旧EMA配置未动。QRE新增版本族规则、价格尺度分类、维修表过滤及游戏显式灰度环境开关。
+- 新列导入审计`.tmp/ema250-hfq-v2-import-audit-20261209.json`，真实游戏灰度`.tmp/ema250-hfq-v2-game-smoke.json`。ECS回滚`/tmp/qre-deploy-20261209T050821Z.bak`与`/tmp/qre-deploy-20261209T051832Z.bak`。
+- 线上滚动日志无需再安装；`systemd-analyze verify`通过，下次定时仍为工作日18:35。未commit/push。
+
 ## 2026-12-09 《我不是股神》入场页与本地战绩
 
 - 仅改`game/templates/game.html`与新增`tests/test_game_entry_history.py`；不改交易API/内核。

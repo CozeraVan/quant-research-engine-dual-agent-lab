@@ -20,7 +20,7 @@ from quant_research_engine.data.catalog import FactorFieldRequest
 from quant_research_engine.data.universe_rules import filter_untrusted_symbols
 from quant_research_engine.game.engine import GameRuleError
 from quant_research_engine.game.factors import (
-    DEFAULT_CANONICALS, price_scaled_canonicals, resolve_selection,
+    default_canonicals, price_scaled_canonicals, resolve_selection,
 )
 from quant_research_engine.game.session import GameSession, GameSessionFactory
 from quant_research_engine.game.validation import audit_price_factors
@@ -245,7 +245,7 @@ class PostgresGameDataProvider:
                 session.factor_errors = {}
                 session.factor_audit = None
                 if self.with_factors:
-                    self.load_selected(session, DEFAULT_CANONICALS)
+                    self.load_selected(session, default_canonicals())
                 return session
         raise GameRuleError(f"历史数据不足：前 {self.candidate_limit} 个候选均无至少 {required} 根 K 线")
 

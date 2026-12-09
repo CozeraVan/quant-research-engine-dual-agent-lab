@@ -1,3 +1,9 @@
+### 2026-12-09: EMA250采用版本列并存，不热替换历史口径（QRE-EMA250-HFQ-V2-COEXIST）
+
+- Decision: 新增`ema_250_hfq_v2`独立因子、canonical与日更配置；旧`ema_250`及公网游戏默认永久保留用于历史复现。游戏只在显式`QRE_GAME_EMA250_CANONICAL`环境灰度下切换。
+- Rationale: 最新日117只股票的收盘/EMA250上下状态改变，热替换会改变信号和历史可复现性；全市场shadow已提供无需重算的迁移源。
+- Verification: 导入15,027,477行/5869只，shadow逐值差异0、缺行0；真实DB新列1282点误报0。证据`.tmp/ema250-hfq-v2-import-audit-20261209.json`与`.tmp/ema250-hfq-v2-game-smoke.json`。
+
 ### 2026-11-21: 现阶段采用网站 ECS + 双家庭 Worker（QRE-HOME-DUAL-WORKER）
 
 - Decision: 取消现阶段RDS/worker ECS/OSS采购；网站留现有ECS，主力PC承担唯一行情/因子权威库、日更和Worker A，闲置8700+32G PC承担Worker B及机械盘结果冷存储/备份。
