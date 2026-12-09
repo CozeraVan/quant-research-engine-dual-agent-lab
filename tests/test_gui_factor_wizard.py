@@ -367,6 +367,23 @@ def test_rollback_config(config_copy):
     assert config_path.read_text(encoding="utf-8") == _SAMPLE_CONFIG
 
 
+def test_default_step_runner_forces_raw_price_basis(monkeypatch, tmp_path):
+    captured = {}
+
+    class Result:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    def run(cmd, **kwargs):
+        captured.update(kwargs)
+        return Result()
+
+    monkeypatch.setattr(factor_admin.subprocess, "run", run)
+    assert factor_admin._default_step_runner(["uv", "run"], tmp_path, tmp_path) == 0
+    assert captured["env"]["IND_PRICE_BASIS"] == "raw"
+
+
 # --- 任务状态机（mock step_runner） ---
 
 

@@ -202,6 +202,7 @@ def _default_step_runner(cmd: list[str], cwd: Path, job_dir: Path) -> int:
             capture_output=True,
             text=True,
             timeout=7200,
+            env={**os.environ, "IND_PRICE_BASIS": "raw"},
         )
     except Exception as exc:
         _append_log(job_dir, f"执行异常: {exc}\n")
