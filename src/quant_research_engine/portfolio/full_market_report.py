@@ -479,6 +479,7 @@ def build_round_trips(
             trades = getattr(single_result, "trades", None)
             if trades is not None and not (hasattr(trades, "empty") and trades.empty):
                 equity_curve = getattr(single_result, "equity_curve", None)
+                excursion_index = _prepare_mfe_mae(equity_curve)
                 for record in trades.to_dict("records"):
                     entry_date = _to_date(record.get("entry_date"))
                     exit_date = _to_date(record.get("exit_date"))
@@ -512,7 +513,7 @@ def build_round_trips(
                         if entry_commission is not None or exit_commission is not None
                         else None
                     )
-                    mfe, mae = _mfe_mae_from_equity(equity_curve, entry_date, exit_date)
+                    mfe, mae = _mfe_mae_from_prepared(excursion_index, entry_date, exit_date)
                     rows.append({
                         "run_id": run_id,
                         "strategy_id": strategy_id,
@@ -580,6 +581,38 @@ def _mfe_mae_from_equity(
     if entry_equity <= 0:
         return None, None
     return float(segment.max() / entry_equity - 1), float(segment.min() / entry_equity - 1)
+
+
+def _prepare_mfe_mae(equity_curve: pd.DataFrame) -> tuple[Any, np.ndarray | None, np.ndarray | None]:
+    """每股只转换一次日期/权益数组，供逐笔O(log n)定位区间。"""
+    if equity_curve is None or equity_curve.empty or "total_equity" not in equity_curve.columns:
+        return equity_curve, None, None
+    dates = pd.to_datetime(equity_curve["trade_date"]).to_numpy(dtype="datetime64[ns]")
+    if not np.all(dates[:-1] <= dates[1:]):
+        return equity_curve, None, None
+    return equity_curve, dates, equity_curve["total_equity"].to_numpy(dtype=float)
+
+
+def _mfe_mae_from_prepared(
+    prepared: tuple[Any, np.ndarray | None, np.ndarray | None], entry_date: Any, exit_date: Any,
+) -> tuple[float | None, float | None]:
+    equity_curve, dates, values = prepared
+    if dates is None or values is None:
+        return _mfe_mae_from_equity(equity_curve, entry_date, exit_date)
+    if entry_date is None or exit_date is None or pd.isna(entry_date) or pd.isna(exit_date):
+        return None, None
+    start = int(np.searchsorted(dates, pd.Timestamp(entry_date).to_datetime64(), side="left"))
+    end = int(np.searchsorted(dates, pd.Timestamp(exit_date).to_datetime64(), side="right"))
+    if start >= end:
+        return None, None
+    segment = values[start:end]
+    entry_equity = float(segment[0])
+    if entry_equity <= 0:
+        return None, None
+    valid = segment[~np.isnan(segment)]
+    if valid.size == 0:
+        return float("nan"), float("nan")
+    return float(valid.max() / entry_equity - 1), float(valid.min() / entry_equity - 1)
 
 
 def build_symbol_performance(
@@ -1287,134 +1320,103 @@ def write_full_market_excel(
     equity_curve_chart: Path | None = None,
     drawdown_curve_chart: Path | None = None,
 ) -> Path:
-    from openpyxl import Workbook
-    from openpyxl.cell import WriteOnlyCell
-    from openpyxl.styles import Font
+    import xlsxwriter
+    from PIL import Image as PILImage
 
-    # write_only mode streams rows to disk instead of retaining one cell object
-    # per value. The full-market TradesLedger/RoundTrips sheets carry ~1.4M rows
-    # each; the regular Workbook path materialised ~55M cells (multiple GB RSS).
-    wb = Workbook(write_only=True)
-    header_font = Font(bold=True)
-    section_font = Font(bold=True)
+    path = output_dir / "backtest_report.xlsx"
+    # constant_memory逐行落盘，保持openpyxl write_only的内存上界；
+    # strings_to_urls=False避免把普通文本意外升级为超链接。
+    wb = xlsxwriter.Workbook(str(path), {"constant_memory": True, "strings_to_urls": False})
+    header_font = wb.add_format({"bold": True})
+    section_font = wb.add_format({"bold": True})
+    blank_format = wb.add_format({})
+    number_format_cache: dict[str, Any] = {}
 
-    def _styled_cell(ws, value: Any, *, font=None, number_format: str | None = None) -> Any:
-        cell = WriteOnlyCell(ws, value=value)
-        if font is not None:
-            cell.font = font
-        if number_format is not None and isinstance(value, (int, float)) and not isinstance(value, bool):
-            cell.number_format = number_format
-        return cell
+    def _number_format(code: str):
+        if code not in number_format_cache:
+            number_format_cache[code] = wb.add_format({"num_format": code})
+        return number_format_cache[code]
+
+    def _write_value(ws, row: int, column: int, value: Any, *, font=None, number_format: str | None = None) -> None:
+        fmt = font
+        if isinstance(value, bool):
+            ws.write_boolean(row, column, value, fmt)
+        elif isinstance(value, (int, float)):
+            if fmt is None and number_format is not None:
+                fmt = _number_format(number_format)
+            ws.write_number(row, column, value, fmt)
+        elif value is None:
+            ws.write_blank(row, column, None, fmt)
+        else:
+            text = str(value)
+            if text == "":
+                ws.write_blank(row, column, None, fmt or blank_format)
+            elif text.startswith("="):
+                ws.write_formula(row, column, text, fmt)
+            else:
+                ws.write_string(row, column, text, fmt)
 
     def _write_df_sheet(ws, df: pd.DataFrame) -> None:
         columns = list(df.columns)
-        ws.append([
-            _styled_cell(ws, COLUMN_LABELS.get(str(c), str(c)), font=header_font) for c in columns
-        ])
-        number_formats = [_column_number_format(str(c), df[c]) for c in columns]
-        for _, row in df.iterrows():
-            ws.append([
-                _styled_cell(ws, _excel_value(value), number_format=fmt)
-                for value, fmt in zip(row, number_formats)
-            ])
+        for column, name in enumerate(columns):
+            _write_value(ws, 0, column, COLUMN_LABELS.get(str(name), str(name)), font=header_font)
+        formats = [_column_number_format(str(c), df[c]) for c in columns]
+        for row_index, row in enumerate(df.itertuples(index=False, name=None), start=1):
+            for column, (value, fmt) in enumerate(zip(row, formats)):
+                _write_value(ws, row_index, column, _excel_value(value), number_format=fmt)
 
     def _write_kv_sheet(ws, data: dict[str, Any]) -> None:
-        ws.append([
-            _styled_cell(ws, "项目", font=header_font),
-            _styled_cell(ws, "值", font=header_font),
-        ])
+        _write_value(ws, 0, 0, "项目", font=header_font)
+        _write_value(ws, 0, 1, "值", font=header_font)
+        row = 1
         for key, value in data.items():
             label = _key_label(key)
             if isinstance(value, dict):
-                # Nested block (e.g. 策略说明): section row then its items.
-                ws.append([
-                    _styled_cell(ws, label, font=section_font),
-                    _styled_cell(ws, ""),
-                ])
+                _write_value(ws, row, 0, label, font=section_font)
+                _write_value(ws, row, 1, "")
+                row += 1
                 for sub_key, sub_value in value.items():
-                    sub_label = _key_label(sub_key)
-                    ws.append([
-                        _styled_cell(ws, sub_label),
-                        _styled_cell(
-                            ws,
-                            _excel_value(sub_value),
-                            number_format=_column_number_format(str(sub_key)),
-                        ),
-                    ])
+                    _write_value(ws, row, 0, _key_label(sub_key))
+                    _write_value(
+                        ws, row, 1, _excel_value(sub_value),
+                        number_format=_column_number_format(str(sub_key)),
+                    )
+                    row += 1
                 continue
-            ws.append([
-                _styled_cell(ws, label),
-                _styled_cell(
-                    ws,
-                    _excel_value(value),
-                    number_format=_column_number_format(str(key)),
-                ),
-            ])
+            _write_value(ws, row, 0, label)
+            _write_value(
+                ws, row, 1, _excel_value(value), number_format=_column_number_format(str(key)),
+            )
+            row += 1
 
-    # Overview
-    _write_kv_sheet(wb.create_sheet("Overview"), overview)
+    _write_kv_sheet(wb.add_worksheet("Overview"), overview)
+    _write_kv_sheet(wb.add_worksheet("Performance"), strategy_perf or {})
+    _write_df_sheet(wb.add_worksheet("TradesLedger"), trades_ledger)
+    _write_df_sheet(wb.add_worksheet("RoundTrips"), round_trips)
+    _write_df_sheet(wb.add_worksheet("SymbolPerformance"), symbol_perf)
+    _write_df_sheet(wb.add_worksheet("EquityCurve"), equity)
+    _write_df_sheet(wb.add_worksheet("DrawdownCurve"), drawdown)
+    _write_kv_sheet(wb.add_worksheet("TradeAnalysis"), trade_analysis)
+    _write_kv_sheet(wb.add_worksheet("CapitalUsage"), capital_usage)
 
-    # Performance
-    ws_perf = wb.create_sheet("Performance")
-    _write_kv_sheet(ws_perf, strategy_perf or {})
+    for sheet_name, chart_path, height in (
+        ("EquityCurveChart", equity_curve_chart, 310),
+        ("DrawdownCurveChart", drawdown_curve_chart, 250),
+    ):
+        if chart_path is None or not chart_path.exists():
+            continue
+        ws_chart = wb.add_worksheet(sheet_name)
+        with PILImage.open(chart_path) as image:
+            width, original_height = image.size
+        ws_chart.insert_image("A1", str(chart_path), {"x_scale": 820 / width, "y_scale": height / original_height})
 
-    # TradesLedger
-    ws_ledger = wb.create_sheet("TradesLedger")
-    _write_df_sheet(ws_ledger, trades_ledger)
+    ws_art = wb.add_worksheet("Artifacts")
+    _write_value(ws_art, 0, 0, "文件", font=header_font)
+    _write_value(ws_art, 0, 1, "说明", font=header_font)
+    for row, (name, desc) in enumerate(_ARTIFACT_DESCRIPTIONS, start=1):
+        ws_art.write_row(row, 0, [name, desc])
 
-    # RoundTrips
-    ws_rt = wb.create_sheet("RoundTrips")
-    _write_df_sheet(ws_rt, round_trips)
-
-    # SymbolPerformance
-    ws_sp = wb.create_sheet("SymbolPerformance")
-    _write_df_sheet(ws_sp, symbol_perf)
-
-    # EquityCurve
-    ws_eq = wb.create_sheet("EquityCurve")
-    _write_df_sheet(ws_eq, equity)
-
-    # DrawdownCurve
-    ws_dd = wb.create_sheet("DrawdownCurve")
-    _write_df_sheet(ws_dd, drawdown)
-
-    # TradeAnalysis
-    ws_ta = wb.create_sheet("TradeAnalysis")
-    _write_kv_sheet(ws_ta, trade_analysis)
-
-    # CapitalUsage
-    ws_cu = wb.create_sheet("CapitalUsage")
-    _write_kv_sheet(ws_cu, capital_usage)
-
-    # EquityCurveChart (embedded image)
-    if equity_curve_chart is not None and equity_curve_chart.exists():
-        from openpyxl.drawing.image import Image as XlImage
-        ws_chart = wb.create_sheet("EquityCurveChart")
-        img = XlImage(str(equity_curve_chart))
-        img.width = 820
-        img.height = 310
-        ws_chart.add_image(img, "A1")
-
-    # DrawdownCurveChart (embedded image)
-    if drawdown_curve_chart is not None and drawdown_curve_chart.exists():
-        from openpyxl.drawing.image import Image as XlImage
-        ws_chart = wb.create_sheet("DrawdownCurveChart")
-        img = XlImage(str(drawdown_curve_chart))
-        img.width = 820
-        img.height = 250
-        ws_chart.add_image(img, "A1")
-
-    # Artifacts
-    ws_art = wb.create_sheet("Artifacts")
-    ws_art.append([
-        _styled_cell(ws_art, "文件", font=header_font),
-        _styled_cell(ws_art, "说明", font=header_font),
-    ])
-    for name, desc in _ARTIFACT_DESCRIPTIONS:
-        ws_art.append([name, desc])
-
-    path = output_dir / "backtest_report.xlsx"
-    wb.save(str(path))
+    wb.close()
     return path
 
 

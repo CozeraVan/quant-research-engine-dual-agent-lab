@@ -100,6 +100,7 @@ class _Prepared:
     candidate_bars: np.ndarray
     working: pd.DataFrame | None = None
     structural_stop_prices: np.ndarray | None = None
+    stops_enabled: bool = False
 
 
 @dataclass
@@ -424,18 +425,15 @@ class SingleSymbolVectorizedEngine:
         }
         high_prices = working["high"].to_numpy(dtype=float) if "high" in working.columns else None
 
-        # Static candidates: any bar where a signal could schedule something.
-        # With stops enabled, any bar's close can cross a stop level while
-        # holding — dense candidate set (sparse event-loop only without stops).
+        # 静态候选只含信号bar；止损/止盈要求持仓期逐bar检查，由事件堆
+        # 动态续推下一bar。空仓且无信号的日期是证明可跳过的no-op。
         stops_enabled = (
             request.stop_loss_pct is not None
             or request.take_profit_pct is not None
             or request.trailing_stop_pct is not None
             or request.chanlun_config is not None
         )
-        if stops_enabled:
-            candidate_bars = np.arange(n)
-        elif exit_signals is not None:
+        if exit_signals is not None:
             candidate_bars = np.flatnonzero(entry_signals | exit_signals)
         else:
             candidate_bars = np.flatnonzero(entry_signals)
@@ -454,6 +452,7 @@ class SingleSymbolVectorizedEngine:
             candidate_bars=candidate_bars,
             working=working,
             structural_stop_prices=structural_stop_prices,
+            stops_enabled=stops_enabled,
         )
         return prepared
 
@@ -532,6 +531,8 @@ class SingleSymbolVectorizedEngine:
             heapq.heappush(heap, st.pending_buy_index)
         if start_index <= st.pending_sell_index < n:
             heapq.heappush(heap, st.pending_sell_index)
+        if prepared.stops_enabled and st.quantity > 0 and start_index < n:
+            heapq.heappush(heap, start_index)
         if st.quantity > 0 and st.entry_index != _NO_INDEX and holding_days > 0:
             restored_expiry = st.entry_index + holding_days
             if start_index <= restored_expiry < n:
@@ -782,6 +783,9 @@ class SingleSymbolVectorizedEngine:
                         st.pending_sell_index = _NO_INDEX
                         st.pending_sell_reason = None
                         fills.append((i, st.cash, st.quantity))
+
+            if prepared.stops_enabled and st.quantity > 0:
+                push_execution(i + 1)
 
             # --- schedule new buy (mirrors simulator line 159) ---
             if (

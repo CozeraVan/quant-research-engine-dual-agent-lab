@@ -19,6 +19,11 @@ This file is the source of truth for single-agent workflow recovery.
 > 32 项远期/挂起任务（来自 §7、§8 N1–N4、§11.4/§11.7 与 19/20/21/22 专项文档）。
 > 只报 A–E 会让用户误以为「挂起任务又不见了」——已因此被质疑多次，禁止再犯。
 
+### 2026-12-16 回测性能专项（实验验收DONE，生产化待做）
+
+- 全市场5201股815.115s、11.624倍，当前simulator/vectorized全量逐值一致；证据52号专项和`current-engine-parity.json`。
+- 实验代码未部署，回退`ec1ce47`；后续为通用字段、日更同步、故障恢复和默认回退，不能直接上线UNLOGGED专用表。
+
 ### 2026-12-16 提交基线（DONE）
 
 - 付费内测、订单恢复、冒烟用户确认与待确认找回已提交并push：`fb9e9a4`（`feat(saas): 完善付费内测与冒烟确认闭环`），分支`perf/backtest-10x`。

@@ -184,6 +184,10 @@ def _run_preflight(
         min_listing_days=spec.min_listing_days,
         min_amount=spec.min_amount,
         metadata_as_of=request.metadata_as_of,
+        benchmark_table=request.benchmark_table,
+        benchmark_code=request.benchmark_code,
+        benchmark_value_column=request.benchmark_value_column,
+        reuse_research_frame=request.symbol_chunk_size is None,
     )
     report = PreflightRunner(store).run(preflight_req)
     status = report.status
@@ -745,8 +749,7 @@ def _write_research_report_manifest(result: ResearchRunResult, request: Research
 
 
 def _build_research_frame(store: PostgresDataStore, spec: StrategySpec, request: ResearchRunRequest):
-    """Build the shared market+factor frame for a run (eval and backtest stages
-    use identical queries when no benchmark columns are requested)."""
+    """Build one shared market+factor+benchmark frame per run."""
     assembler = ResearchFrameAssembler(store)
     return assembler.build(
         ts_codes=request.codes,
@@ -755,6 +758,9 @@ def _build_research_frame(store: PostgresDataStore, spec: StrategySpec, request:
         market_fields=spec.market_fields,
         factor_fields=spec.factor_fields,
         metadata_as_of=request.metadata_as_of,
+        benchmark_table=request.benchmark_table,
+        benchmark_code=request.benchmark_code,
+        benchmark_value_column=request.benchmark_value_column,
     )
 
 
@@ -770,8 +776,7 @@ def run_research_run(request: ResearchRunRequest) -> ResearchRunResult:
 
     store = _build_db_store(request.db_url)
     try:
-        # Shared frame: eval and backtest load the same market+factor frame
-        # when no benchmark columns are requested; build it once per run.
+        # 预检、评估和回测复用同一研究面板；跳过预检时按需构建一次。
         shared_frame = None
 
         def _shared_frame():
@@ -780,11 +785,7 @@ def run_research_run(request: ResearchRunRequest) -> ResearchRunResult:
                 shared_frame = _build_research_frame(store, spec, request)
             return shared_frame
 
-        shareable = (
-            request.benchmark_table is None
-            and request.benchmark_code is None
-            and not request.skip_eval
-        )
+        shareable = not request.skip_eval
 
         # Stage 1: Preflight
         if not request.skip_preflight:
@@ -793,6 +794,7 @@ def run_research_run(request: ResearchRunRequest) -> ResearchRunResult:
             status, report = _run_preflight(store, spec, request)
             result.stage_durations_s["preflight"] = round(time.perf_counter() - t0, 3)
             result.preflight_status = status
+            shared_frame = getattr(report, "_research_frame", None)
             if status == "ok":
                 result.preflight_paths["preflight_report"] = _write_preflight_artifact(report, request.output_dir)
             if status == "error":
@@ -822,7 +824,12 @@ def run_research_run(request: ResearchRunRequest) -> ResearchRunResult:
 
         # Stage 3: Backtest
         t0 = time.perf_counter()
-        if shareable:
+        if request.symbol_chunk_size is not None and request.backtest_mode == "batch":
+            # 分块执行器自行逐块加载，不消费全量frame；评估结束后立即释放，
+            # 避免全市场面板与后续块/报告同时驻留。
+            shared_frame = None
+            status, paths = _run_backtest(store, spec, request, run_id=run_id)
+        elif shareable:
             status, paths = _run_backtest(store, spec, request, frame=_shared_frame(), run_id=run_id)
         else:
             status, paths = _run_backtest(store, spec, request, run_id=run_id)

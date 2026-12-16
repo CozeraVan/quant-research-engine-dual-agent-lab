@@ -1336,3 +1336,21 @@ class TestRowTableChunking:
         assert ledger_chunked["symbol"].tolist() == [
             symbol for symbol in results for _ in range(2)
         ]
+
+def test_indexed_mfe_mae_matches_segment_scan_with_nans_and_boundaries():
+    from quant_research_engine.portfolio.full_market_report import (
+        _mfe_mae_from_equity, _mfe_mae_from_prepared, _prepare_mfe_mae,
+    )
+    equity = pd.DataFrame({
+        "trade_date": pd.date_range("2026-01-01", periods=8),
+        "total_equity": [100.0, 101.0, np.nan, 98.0, 105.0, 102.0, 99.0, 103.0],
+    })
+    prepared = _prepare_mfe_mae(equity)
+    for entry, exit_ in (
+        ("2026-01-01", "2026-01-08"),
+        ("2026-01-02", "2026-01-05"),
+        ("2025-12-01", "2025-12-31"),
+        (None, "2026-01-08"),
+        ("2026-01-03", None),
+    ):
+        assert _mfe_mae_from_prepared(prepared, entry, exit_) == _mfe_mae_from_equity(equity, entry, exit_)

@@ -7,6 +7,16 @@ from quant_research_engine.evaluation.models import EvaluationRequest, Evaluatio
 from quant_research_engine.evaluation.signals import evaluate_expression_signal
 
 
+def _qcut_labels(values: np.ndarray, quantiles: int) -> np.ndarray:
+    """等价qcut(labels=False, duplicates='drop')+1，省去逐日Series开销。"""
+    edges = np.quantile(values, np.linspace(0.0, 1.0, quantiles + 1), method="linear")
+    edges = np.unique(edges)
+    if len(edges) < 2:
+        return np.full(len(values), np.nan)
+    labels = np.searchsorted(edges, values, side="left")
+    return np.clip(labels, 1, len(edges) - 1)
+
+
 class EvaluationEngine:
     def evaluate(self, frame: pd.DataFrame, request: EvaluationRequest) -> EvaluationResult:
         self._validate_frame(frame, request)
@@ -227,26 +237,37 @@ class EvaluationEngine:
         return result.reset_index(drop=True)
 
     def _build_ic_summary(self, frame: pd.DataFrame, factor_columns: list[str], horizons: list[int]) -> pd.DataFrame:
+        def daily_corr(pair: pd.DataFrame, x: str, y: str) -> pd.Series:
+            # 逐日Pearson = 分组矩公式；分母中的n-1在相关中抵消。
+            values = pd.DataFrame({
+                "trade_date": pair["trade_date"], "x": pair[x], "y": pair[y],
+                "xx": pair[x] * pair[x], "yy": pair[y] * pair[y], "xy": pair[x] * pair[y],
+            })
+            grouped = values.groupby("trade_date", sort=True)
+            stats = grouped[["x", "y", "xx", "yy", "xy"]].sum()
+            n = grouped.size().astype(float)
+            cov = stats["xy"] - stats["x"] * stats["y"] / n
+            var_x = stats["xx"] - stats["x"] * stats["x"] / n
+            var_y = stats["yy"] - stats["y"] * stats["y"] / n
+            denominator = np.sqrt(var_x * var_y)
+            return cov.div(denominator.where(denominator > 0)).where(n >= 2)
+
         rows = []
         for factor in factor_columns:
             for horizon in horizons:
                 forward_column = f"forward_return_{horizon}"
-                daily_rows = []
-                for trade_date, group in frame.groupby("trade_date", sort=True):
-                    pair = group[[factor, forward_column]].dropna()
-                    if len(pair) < 2:
-                        continue
-                    ic = pair[factor].corr(pair[forward_column])
-                    rank_ic = pair[factor].rank(method="average").corr(pair[forward_column].rank(method="average"))
-                    if pd.notna(ic) or pd.notna(rank_ic):
-                        daily_rows.append(
-                            {
-                                "trade_date": trade_date,
-                                "ic": ic,
-                                "rank_ic": rank_ic,
-                            }
-                        )
-                daily = pd.DataFrame(daily_rows)
+                pair = frame[["trade_date", factor, forward_column]].dropna()
+                if pair.empty:
+                    daily = pd.DataFrame(columns=["ic", "rank_ic"])
+                else:
+                    ranked = pair.groupby("trade_date", sort=True)[[factor, forward_column]].rank(method="average")
+                    daily = pd.DataFrame({
+                        "ic": daily_corr(pair, factor, forward_column),
+                        "rank_ic": daily_corr(
+                            pd.DataFrame({"trade_date": pair["trade_date"], "x": ranked[factor], "y": ranked[forward_column]}),
+                            "x", "y",
+                        ),
+                    }).dropna(how="all")
                 rows.append(
                     {
                         "factor": factor,
@@ -318,41 +339,42 @@ class EvaluationEngine:
             raise ValueError("quantiles must be at least 2")
 
         rows = []
+        date_groups = list(frame.groupby("trade_date", sort=True).indices.values())
+        forwards = {
+            horizon: frame[f"forward_return_{horizon}"].to_numpy(dtype=float) for horizon in horizons
+        }
         for factor in factor_columns:
-            for horizon in horizons:
-                forward_column = f"forward_return_{horizon}"
-                daily_rows = []
-                for _, group in frame.groupby("trade_date", sort=True):
-                    pair = group[[factor, forward_column]].dropna().copy()
-                    if pair[factor].nunique() < 2 or len(pair) < quantiles:
+            factor_values = frame[factor].to_numpy(dtype=float)
+            by_horizon: dict[int, list[tuple[np.ndarray, np.ndarray]]] = {horizon: [] for horizon in horizons}
+            for positions in date_groups:
+                daily_factor = factor_values[positions]
+                for horizon in horizons:
+                    daily_forward = forwards[horizon][positions]
+                    valid = ~np.isnan(daily_factor) & ~np.isnan(daily_forward)
+                    x, y = daily_factor[valid], daily_forward[valid]
+                    if len(x) < quantiles or np.unique(x).size < 2:
                         continue
                     try:
-                        pair["quantile"] = pd.qcut(pair[factor], q=quantiles, labels=False, duplicates="drop") + 1
+                        labels = _qcut_labels(x, quantiles)
                     except ValueError:
                         continue
-                    daily_rows.append(pair[["quantile", forward_column]])
-                if not daily_rows:
-                    for quantile in range(1, quantiles + 1):
-                        rows.append(
-                            {
-                                "factor": factor,
-                                "horizon": horizon,
-                                "quantile": quantile,
-                                "row_count": 0,
-                                "mean_forward_return": None,
-                            }
-                        )
-                    continue
-                combined = pd.concat(daily_rows, ignore_index=True)
+                    by_horizon[horizon].append((labels, y))
+            for horizon in horizons:
+                daily_rows = by_horizon[horizon]
+                if daily_rows:
+                    labels = np.concatenate([item[0] for item in daily_rows])
+                    values = np.concatenate([item[1] for item in daily_rows])
+                else:
+                    labels = values = np.array([])
                 for quantile in range(1, quantiles + 1):
-                    series = combined.loc[combined["quantile"] == quantile, forward_column].dropna()
+                    series = values[labels == quantile]
                     rows.append(
                         {
                             "factor": factor,
                             "horizon": horizon,
                             "quantile": quantile,
                             "row_count": int(len(series)),
-                            "mean_forward_return": None if series.empty else float(series.mean()),
+                            "mean_forward_return": None if len(series) == 0 else float(series.mean()),
                         }
                     )
         return pd.DataFrame(rows)

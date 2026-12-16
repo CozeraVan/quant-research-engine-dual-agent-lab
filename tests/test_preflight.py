@@ -473,3 +473,18 @@ def test_preflight_available_factors_path_unchanged():
 
     assert [f.logical_name for f in store.loaded_field_requests] == ["rsi_2"]
     assert report.factor_coverages["rsi_2"].non_null_rows == 2
+
+
+def test_preflight_carries_reusable_research_frame_without_serializing_it():
+    request = PreflightRequest(
+        ts_codes=["000001.SZ", "000002.SZ"],
+        start=date(2026, 1, 2), end=date(2026, 1, 5),
+        market_fields=["open", "close"],
+        factor_fields=[FactorFieldRequest.from_target("rsi_2", "factors.stock_daily_momentum_close.rsi_2")],
+        include_metadata=False,
+    )
+    report = PreflightRunner(FakePreflightStore()).run(request)
+    frame = report._research_frame
+    assert len(frame) == 3
+    assert list(frame.columns) == ["ts_code", "trade_date", "open", "close", "amount", "rsi_2"]
+    assert "_research_frame" not in report.to_dict()

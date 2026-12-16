@@ -44,6 +44,7 @@ class PreflightRequest:
     benchmark_table: str | None = None
     benchmark_code: str | None = None
     benchmark_value_column: str = "close"
+    reuse_research_frame: bool = True
 
 
 @dataclass(frozen=True)
@@ -64,6 +65,7 @@ class PreflightReport:
     benchmark_rows: int = 0
     benchmark_non_null_rows: int = 0
     checks: list[PreflightCheck] = field(default_factory=list)
+    _research_frame: pd.DataFrame | None = field(default=None, repr=False, compare=False)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -187,7 +189,10 @@ class PreflightRunner:
         joined_rows = market_rows
         join_coverage_ratio = 1.0 if market_rows else None
         if request.factor_fields:
-            joined = bars.merge(factors, on=["ts_code", "trade_date"], how="inner")
+            # 这里只需要连接行数，不能用完整行情×因子宽表做inner merge；
+            # 全市场全期下该临时副本会把RSS推高数GB且没有任何额外信息。
+            keys = ["ts_code", "trade_date"]
+            joined = bars[keys].merge(factors[keys], on=keys, how="inner")
             joined_rows = int(len(joined))
             join_coverage_ratio = joined_rows / market_rows if market_rows else None
             checks.append(
@@ -236,6 +241,7 @@ class PreflightRunner:
 
         benchmark_rows = 0
         benchmark_non_null_rows = 0
+        benchmark = None
         if request.benchmark_table or request.benchmark_code:
             if not request.benchmark_table or not request.benchmark_code:
                 checks.append(
@@ -267,6 +273,21 @@ class PreflightRunner:
                     )
                 )
 
+        # 与ResearchFrameAssembler.build相同的left join、基准派生和排序。
+        # 仅作为报告的非序列化运行态字段，供同一次research-run复用，避免
+        # preflight/eval/backtest重复读取同一批行情和因子。
+        research_frame = None
+        if request.reuse_research_frame:
+            research_frame = bars.merge(factors, on=["ts_code", "trade_date"], how="left")
+            if benchmark is not None and request.benchmark_table and request.benchmark_code:
+                benchmark = benchmark.rename(columns={request.benchmark_value_column: "benchmark_close"})
+                benchmark["benchmark_return"] = benchmark.groupby("ts_code")["benchmark_close"].pct_change()
+                benchmark_cols = benchmark[["trade_date", "benchmark_close", "benchmark_return"]].dropna(
+                    subset=["benchmark_close"]
+                )
+                research_frame = research_frame.merge(benchmark_cols, on="trade_date", how="left")
+            research_frame = research_frame.sort_values(["ts_code", "trade_date"]).reset_index(drop=True)
+
         return PreflightReport(
             status=self._overall_status(checks),
             market_rows=market_rows,
@@ -284,6 +305,7 @@ class PreflightRunner:
             benchmark_rows=benchmark_rows,
             benchmark_non_null_rows=benchmark_non_null_rows,
             checks=checks,
+            _research_frame=research_frame,
         )
 
     def _universe_diagnostics(

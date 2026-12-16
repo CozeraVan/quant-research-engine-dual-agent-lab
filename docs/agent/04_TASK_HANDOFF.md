@@ -1,5 +1,10 @@
 # Task Handoff
 
+## 2026-12-16 回测11.62倍性能专项（验收通过，生产化待做）
+
+- 股票序普通表全市场5201股vectorized 815.115s，相对157.91分钟基线11.624倍。当前simulator/vectorized全量订单、交易、净值逐值一致。
+- 证据与复现见52号专项及`.tmp/perf-symbol-layout-backtest-full/current-engine-parity.json`。实验表UNLOGGED且仅含本策略字段，未部署；生产化需通用字段、日更同步、恢复和回退。
+
 ## 2026-12-16 全量前冒烟用户确认（已部署，待人工验收）
 
 - 用户显式`review_required=true`的登录smoke创建`smoke_reviews`，锁定最终YAML哈希、完整参数和原始输入；内部批跑/游客/full路径不变。

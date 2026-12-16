@@ -44,6 +44,54 @@ def test_load_daily_bars_requires_valid_date_order():
         store.load_daily_bars(["000001.SZ"], start=date(2026, 5, 12), end=date(2026, 5, 11))
 
 
+def test_explicit_symbol_history_uses_composite_index_lateral_scan(monkeypatch):
+    captured = {}
+
+    def fake_read_sql_query(*, sql, con, params):
+        captured["sql"] = str(sql)
+        captured["params"] = params
+        return pd.DataFrame(
+            {
+                "ts_code": ["000001.SZ", "000002.SZ"],
+                "trade_date": ["2026-01-05", "2026-01-05"],
+                "close": [10.0, 20.0],
+            }
+        )
+
+    monkeypatch.setattr(pd, "read_sql_query", fake_read_sql_query)
+    store = make_store()
+    store.load_daily_bars(
+        ["000001.SZ", "000002.SZ"],
+        start=date(2026, 1, 1),
+        end=date(2026, 1, 31),
+        fields=["close"],
+    )
+
+    assert "CROSS JOIN LATERAL" in captured["sql"]
+    assert "data.ts_code = requested.ts_code" in captured["sql"]
+    assert "data.trade_date BETWEEN :start_date AND :end_date" in captured["sql"]
+    assert "ts_code IN" not in captured["sql"]
+    assert captured["params"]["ts_code_1"] == "000002.SZ"
+
+
+def test_large_explicit_symbol_block_uses_parallel_single_symbol_reads(monkeypatch):
+    calls = []
+
+    def fake_read_sql_query(*, sql, con, params):
+        calls.append((str(sql), params))
+        code = params["ts_code_0"]
+        return pd.DataFrame({"ts_code": [code], "trade_date": ["2026-01-05"], "close": [10.0]})
+
+    monkeypatch.setattr(pd, "read_sql_query", fake_read_sql_query)
+    store = make_store()
+    codes = [f"{index:06d}.SZ" for index in range(8)]
+    frame = store.load_daily_bars(codes, start=date(2026, 1, 1), end=date(2026, 1, 31), fields=["close"])
+
+    assert len(calls) == len(codes)
+    assert all("VALUES (:ts_code_0)" in sql and "ts_code_1" not in params for sql, params in calls)
+    assert frame["ts_code"].tolist() == codes
+
+
 def test_load_benchmark_bars_builds_configurable_index_query(monkeypatch):
     captured = {}
 
@@ -70,7 +118,8 @@ def test_load_benchmark_bars_builds_configurable_index_query(monkeypatch):
     )
 
     assert "FROM public.index_daily" in captured["sql"]
-    assert "ts_code IN (:ts_code_0)" in captured["sql"]
+    assert "CROSS JOIN LATERAL" in captured["sql"]
+    assert "data.ts_code = requested.ts_code" in captured["sql"]
     assert captured["params"] == {
         "start_date": date(2026, 1, 1),
         "end_date": date(2026, 1, 31),
@@ -903,3 +952,25 @@ class TestBenchmarkMembershipEnrichment:
 
         assert "benchmark_code" not in frame.columns
         assert "is_benchmark_member" not in frame.columns
+
+
+def test_daily_basic_snapshot_uses_lateral_index_lookup_for_codes(monkeypatch):
+    """分块回测用复合索引逐股取最新行，不做全历史GROUP BY。"""
+    store = PostgresDataStore(DatabaseSettings(market_db_url="postgresql+psycopg://user:pass@localhost/db"))
+    monkeypatch.setattr(store, "table_exists", lambda *args, **kwargs: True)
+    monkeypatch.setattr(store, "get_table_columns", lambda *args, **kwargs: ["ts_code", "trade_date", "total_mv"])
+    captured = {}
+
+    def fake_read_sql_query(*, sql, con, params):
+        captured["sql"] = " ".join(str(sql).split())
+        captured["params"] = params
+        return pd.DataFrame({"ts_code": ["000001.SZ"], "total_mv": [1.0]})
+
+    monkeypatch.setattr(pd, "read_sql_query", fake_read_sql_query)
+    store._load_reference_daily_basic_snapshot(["000001.SZ"])
+    sql = captured["sql"]
+    assert "FROM (VALUES (:ts_code_0)) AS requested(ts_code)" in sql
+    assert "CROSS JOIN LATERAL" in sql
+    assert "ORDER BY db.trade_date DESC LIMIT 1" in sql
+    assert "GROUP BY ts_code" not in sql
+    assert captured["params"] == {"ts_code_0": "000001.SZ"}

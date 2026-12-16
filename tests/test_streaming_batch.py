@@ -102,6 +102,30 @@ def test_streaming_with_output_dir_disk_proxy(tmp_path):
     assert metrics["total_trades"] == ref.summary_metrics["total_trades"]
 
 
+def test_write_batch_result_does_not_rewrite_prewritten_disk_results(tmp_path, monkeypatch):
+    frame = make_batch_frame()
+    out = tmp_path / "streamed"
+    streamed = run_batch_streaming(
+        frame_factory=lambda chunk: frame[frame["ts_code"].isin(chunk)].copy(),
+        symbols=["000001.SZ", "000002.SZ"],
+        request=_request(),
+        market_profile=AShareMarketProfile(),
+        output_dir=out,
+        chunk_size=1,
+    )
+    import quant_research_engine.portfolio.io as portfolio_io
+
+    def unexpected_write(*args, **kwargs):
+        raise AssertionError("prewritten disk-backed result must not be serialized again")
+
+    monkeypatch.setattr(portfolio_io, "write_single_symbol_result", unexpected_write)
+    paths = portfolio_io.write_batch_result(streamed, out)
+
+    assert (out / "000001.SZ" / "orders.csv").exists()
+    assert "000001.SZ_orders" in paths
+    assert "000002.SZ_summary" in paths
+
+
 def test_streaming_tolerates_empty_symbol_results(tmp_path):
     """回归（run 20260914T125635220084 崩溃根因）：无交易/无数据个股的空
     DataFrame（无列）落盘为无表头空文件，代理读回须容忍（对齐非流式内存态），

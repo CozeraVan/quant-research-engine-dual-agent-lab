@@ -1,3 +1,9 @@
+### 2026-12-16: 全期读取采用股票序普通表验证，不直接替换Timescale（QRE-PERF-SYMBOL-LAYOUT）
+
+- Decision: 隔离普通表以`(ts_code,trade_date)`组织回测数据；验收通过后再设计通用副本，不直接改生产超表。
+- Verification: 5201股815.115s/11.624倍；当前simulator与vectorized全量订单、交易、净值逐值一致。
+- Boundary: 当前UNLOGGED表仅含本策略字段，生产化与日更恢复另行实施。
+
 ### 2026-12-16: 用户全量任务必须经冒烟结果确认（QRE-SMOKE-USER-CONFIRMATION）
 
 - Decision: 用户显式review的smoke建立服务端审核单，锁定最终YAML SHA和完整params；结果页pending可批准同源full或拒绝。仅内部非审核smoke继续沿用终态即清理。

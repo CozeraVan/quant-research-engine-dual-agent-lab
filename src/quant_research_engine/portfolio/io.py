@@ -316,7 +316,21 @@ def write_batch_result(
     if not compact:
         for symbol, single_result in result.results.items():
             symbol_dir = directory / symbol
-            single_paths = write_single_symbol_result(single_result, symbol_dir)
+            prewritten_dir = getattr(single_result, "_dir", None)
+            if prewritten_dir is not None and Path(prewritten_dir) == symbol_dir:
+                # 流式执行已落盘，尾段只登记产物，避免CSV读回后再写一遍。
+                single_paths = {
+                    name: symbol_dir / filename
+                    for name, filename in (
+                        ("orders", "orders.csv"),
+                        ("trades", "trades.csv"),
+                        ("failed_orders", "failed_orders.csv"),
+                        ("equity_curve", "equity_curve.csv"),
+                        ("summary", "summary.json"),
+                    )
+                }
+            else:
+                single_paths = write_single_symbol_result(single_result, symbol_dir)
             for name, path in single_paths.items():
                 paths[f"{symbol}_{name}"] = path
 

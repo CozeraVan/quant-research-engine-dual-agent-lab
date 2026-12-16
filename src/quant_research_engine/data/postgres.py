@@ -431,8 +431,32 @@ class PostgresDataStore:
             as_of_clause = " AND trade_date <= :as_of_date"
             params["as_of_date"] = as_of
 
+        selected_sql = ", ".join(f"db.{self.validate_identifier(c)}" for c in selected)
+        if ts_codes:
+            placeholders = []
+            for index, ts_code in enumerate(ts_codes):
+                key = f"ts_code_{index}"
+                placeholders.append(f":{key}")
+                params[key] = ts_code
+            values_sql = ", ".join(f"({placeholder})" for placeholder in placeholders)
+            lateral_as_of = " AND db.trade_date <= :as_of_date" if as_of is not None else ""
+            # daily_basic主键为(ts_code, trade_date)，可反向扫描；每股仅取
+            # 一行，避免每个回测块重复GROUP BY全市场全历史。
+            query = f"""
+                SELECT requested.ts_code, {selected_sql}
+                FROM (VALUES {values_sql}) AS requested(ts_code)
+                CROSS JOIN LATERAL (
+                    SELECT {selected_sql}
+                    FROM {self.qualified_table(table_name)} db
+                    WHERE db.ts_code = requested.ts_code{lateral_as_of}
+                    ORDER BY db.trade_date DESC LIMIT 1
+                ) db
+                ORDER BY requested.ts_code
+            """
+            return pd.read_sql_query(sql=text(query), con=self.reference_engine, params=params)
+
         query = f"""
-            SELECT db.ts_code, {", ".join(f"db.{self.validate_identifier(c)}" for c in selected)}
+            SELECT db.ts_code, {selected_sql}
             FROM {self.qualified_table(table_name)} db
             INNER JOIN (
                 SELECT ts_code, MAX(trade_date) AS max_date
@@ -440,15 +464,8 @@ class PostgresDataStore:
                 WHERE 1=1{as_of_clause}
                 GROUP BY ts_code
             ) latest ON db.ts_code = latest.ts_code AND db.trade_date = latest.max_date
+            ORDER BY db.ts_code
         """
-        if ts_codes:
-            placeholders = []
-            for index, ts_code in enumerate(ts_codes):
-                key = f"ts_code_{index}"
-                placeholders.append(f":{key}")
-                params[key] = ts_code
-            query += f" WHERE db.ts_code IN ({', '.join(placeholders)})"
-        query += " ORDER BY db.ts_code"
         return pd.read_sql_query(sql=text(query), con=self.reference_engine, params=params)
 
     @staticmethod
@@ -558,24 +575,69 @@ class PostgresDataStore:
         ts_codes: list[str] | None,
         limit: int | None = None,
     ) -> pd.DataFrame:
+        if ts_codes and len(ts_codes) >= 8 and limit is None:
+            # 超表按日期分chunk，单个大IN会反复全表扫描。逐股复合索引读取；
+            # 与SQLAlchemy默认5+10连接池对齐，避免64任务排队30s超时。
+            from concurrent.futures import ThreadPoolExecutor
+
+            with ThreadPoolExecutor(max_workers=15) as pool:
+                frames = list(pool.map(
+                    lambda code: self._load_table_frame(
+                        engine=engine,
+                        table_name=table_name,
+                        source_columns=source_columns,
+                        start=start,
+                        end=end,
+                        ts_codes=[code],
+                    ),
+                    ts_codes,
+                ))
+            return pd.concat(frames, ignore_index=True).sort_values(
+                ["ts_code", "trade_date"], kind="mergesort"
+            ).reset_index(drop=True)
+
         validated_columns = self.validate_columns(source_columns)
-        query = f"""
-            SELECT {", ".join(validated_columns)}
-            FROM {self.qualified_table(table_name)}
-            WHERE trade_date BETWEEN :start_date AND :end_date
-        """
         params: dict[str, object] = {"start_date": start, "end_date": end}
-        if ts_codes:
+        if ts_codes and limit is None:
             placeholders = []
             for index, ts_code in enumerate(ts_codes):
                 key = f"ts_code_{index}"
-                placeholders.append(f":{key}")
+                placeholders.append(f"(:{key})")
                 params[key] = ts_code
-            query += f" AND ts_code IN ({', '.join(placeholders)})"
-        query += " ORDER BY ts_code, trade_date"
-        if limit is not None:
-            query += " LIMIT :limit"
-            params["limit"] = limit
+            values_sql = ", ".join(placeholders)
+            data_columns = [column for column in validated_columns if column != "ts_code"]
+            selected_sql = ", ".join(f"data.{column}" for column in data_columns)
+            # TimescaleDB 对 IN + ORDER BY 常退化为全超表扫描后过滤排序。
+            # 显式股票块改走每股 (ts_code, trade_date) 复合索引，输出行序不变。
+            query = f"""
+                SELECT requested.ts_code, {selected_sql}
+                FROM (VALUES {values_sql}) AS requested(ts_code)
+                CROSS JOIN LATERAL (
+                    SELECT {selected_sql}
+                    FROM {self.qualified_table(table_name)} data
+                    WHERE data.ts_code = requested.ts_code
+                      AND data.trade_date BETWEEN :start_date AND :end_date
+                    ORDER BY data.trade_date
+                ) data
+                ORDER BY requested.ts_code, data.trade_date
+            """
+        else:
+            query = f"""
+                SELECT {", ".join(validated_columns)}
+                FROM {self.qualified_table(table_name)}
+                WHERE trade_date BETWEEN :start_date AND :end_date
+            """
+            if ts_codes:
+                placeholders = []
+                for index, ts_code in enumerate(ts_codes):
+                    key = f"ts_code_{index}"
+                    placeholders.append(f":{key}")
+                    params[key] = ts_code
+                query += f" AND ts_code IN ({', '.join(placeholders)})"
+            query += " ORDER BY ts_code, trade_date"
+            if limit is not None:
+                query += " LIMIT :limit"
+                params["limit"] = limit
 
         frame = pd.read_sql_query(sql=text(query), con=engine, params=params)
         return self._normalize_frame(frame)
