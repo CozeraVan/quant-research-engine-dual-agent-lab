@@ -1,5 +1,32 @@
 # Coding Handoff
 
+## 2026-12-16 全量前冒烟用户确认
+
+- 新`gui/saas/smoke_review.py`负责审核表、策略SHA、读取/状态与清理；`api_create_job`对显式review的登录smoke建单。
+- `POST /api/saas/jobs/<id>/smoke-review`复用现有`api_create_job`，不接受客户端新YAML/params，策略哈希变化拒绝，配额失败保留pending，重复批准幂等。
+- `new.html`冒烟完成停止并跳结果；`job.html`复用真实结果，新增确认/拒绝和full链接。清理复用当前事务连接，pending结果不删。
+- 相关337 passed/14 skipped，浏览器证据`.tmp/smoke-review-browser/`，生产回滚`/tmp/qre-deploy-20261216T035756Z.bak`。未commit/push。
+
+## 2026-12-16 P0 付费内测续：订单恢复
+
+- `payments.py`持久化code_url、本人详情重建二维码；订单列表计算`can_restore_single`。`membership.html`增加resume/refund/restore及中文登录态。
+- 浏览器脚本加入刷新续付与页面退款，证据仍写`.tmp/paid-beta-browser/`；422相关测试通过，生产回滚`/tmp/qre-deploy-20261216T023911Z.bak`。
+- `test_gui_admin_manage.py`用独立锁文件，`test_worker.py`强制断开临时库；生产调度代码未改。未commit/push。
+
+## 2026-12-16 P0 付费内测购买与回测闭环
+
+- `payments.py`：`payment_access()`是开关/白名单唯一来源；订单新增terms_version/accepted_terms_at，Native返回本地qrcode SVG data URI。新增真实退款、退款查询、失败单次权益恢复；9090 `payment_access`读同一来源。
+- `wechat_native.py`：`create_refund()`与`query_refund()`只接受服务端金额；只有退款SUCCESS才撤销。失败退款以同一out_refund_no重试，续费退款从其余有效entitlement恢复，已退款订单的迟到SUCCESS通知只幂等返回。
+- `membership.html`：套餐/单次购买、协议勾选、二维码、倒计时、轮询、关闭、模拟支付和去回测；购买资格由API驱动。`console.html`展示灰度/白名单数/Native配置。
+- 游客文案和`new.html`前置校验统一为1只/5年；不再展示10只/10年或允许前端提交10只。
+- 新依赖`qrcode>=8,<9`；权威Schema新增terms字段与refunds表。浏览器证据`.tmp/paid-beta-browser/`，相关374 passed/14 skipped，生产支付关闭，未commit/push。
+
+## 2026-12-10 回测引擎10倍性能专项（未达标，停止实验）
+
+- 隔离分支`perf/backtest-10x`，正常回退基线`ec1ce47`；未部署生产、未commit/push。完整过程与证据索引见52号专项。
+- 新增显式股票块TimescaleDB逐股复合索引读取，≥8只时最多8线程；250股因子122.496→4.381s、行情26.984→3.312s。非profile单块backtest 38.495s/RSS约800MiB，192股原run订单/交易/净值逐值通过。
+- 第五版全期约4分30秒仅约166股，无法达到10倍已停止；最终相关289 passed。没有完整最终倍率，禁止部署/提交；瓶颈为TimescaleDB随机I/O，GPU无法解决。
+
 ## 2026-12-10 注册canonical通用时间外研究
 
 - `evaluation/factor_research.py`按逻辑名→canonical批量装配；`build_factor_rank_strategy`统一StrategySpec，Alpha191包装器保持原合同。

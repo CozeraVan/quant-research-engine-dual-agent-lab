@@ -3787,6 +3787,9 @@ def create_saas_app() -> Flask:
         weight_class = classify_job_weight(kind, params)
         quota_pool = membership.quota_pool(params, available_symbols=5201)
         single_run_order_id = None
+        if kind == "smoke" and uid is not None and data.get("review_required") is True:
+            from quant_research_engine.gui.saas.smoke_review import ensure_smoke_review_table
+            ensure_smoke_review_table(engine)
 
         with engine.begin() as conn:
             # 幂等去重（17 协议 §4.4）：同用户同 key 返回既有 job（游客不开放）
@@ -3871,6 +3874,10 @@ def create_saas_app() -> Flask:
                     "UPDATE membership_entitlements SET status='consumed',consumed_at=now(),"
                     "consumed_job_id=:jid WHERE order_id=:oid AND status='active'"
                 ), {"jid": job_id, "oid": single_run_order_id})
+            if kind == "smoke" and uid is not None and data.get("review_required") is True:
+                from quant_research_engine.gui.saas.smoke_review import create_review
+                create_review(conn, job_id=job_id, user_id=uid,
+                              yaml_text=yaml_text, full_params=params)
         resp: dict[str, Any] = {"ok": True, "job_id": job_id, "strategy_id": strategy_id,
                                 "status": "queued", "weight_class": weight_class}
         if single_run_order_id is not None:
@@ -4009,6 +4016,15 @@ def create_saas_app() -> Flask:
             # 他人任务与不存在一视同仁（404，不暴露任务存在性）
             return jsonify({"ok": False, "error": "任务不存在"}), 404
         item = _job_view(row)
+        if row["kind"] == "smoke" and uid is not None:
+            from quant_research_engine.gui.saas.smoke_review import get_review
+            with engine.connect() as conn:
+                review = get_review(conn, job_id=job_id, user_id=uid)
+            if review is not None:
+                item["smoke_review"] = _jsonable({
+                    "status": review["status"], "full_job_id": review["full_job_id"],
+                    "created_at": review["created_at"], "reviewed_at": review["reviewed_at"],
+                })
         # QRE-SAAS-FIRST-SUCCESS-UX-001：排队位置 + worker 在线布尔（只读口径复用）
         item.update(_job_runtime_fields(engine, row))
         if row["status"] == "completed":
@@ -4019,6 +4035,87 @@ def create_saas_app() -> Flask:
                 "data_until": _jsonable(row["result_data_until"]),
             }
         return _attach_guest_cookie(app, jsonify({"ok": True, "job": item}), guest_sid)
+
+    @app.get("/api/saas/smoke-reviews/pending")
+    def api_pending_smoke_reviews() -> Any:
+        """新建页可找回本人已完成但尚未决定的冒烟结果。"""
+        engine = _get_engine(app)
+        uid = _current_user_id(app, engine)
+        if uid is None:
+            return jsonify({"ok": False, "error": "请先登录"}), 401
+        with engine.connect() as conn:
+            rows = conn.execute(text(
+                "SELECT r.job_id,r.created_at,r.reviewed_at,s.name AS strategy_name,"
+                "j.status,j.params,rs.summary AS result_summary "
+                "FROM smoke_reviews r JOIN jobs j ON j.id=r.job_id "
+                "JOIN strategies s ON s.id=j.strategy_id "
+                "LEFT JOIN results rs ON rs.job_id=j.id "
+                "WHERE r.user_id=:uid AND r.status='pending' AND j.status='completed' "
+                "ORDER BY r.created_at DESC,r.job_id DESC LIMIT 20"
+            ), {"uid": uid}).mappings().all()
+        return jsonify({"ok": True, "reviews": _jsonable([dict(row) for row in rows])})
+
+    @app.post("/api/saas/jobs/<int:job_id>/smoke-review")
+    def api_smoke_review(job_id: int) -> Any:
+        """全量前审核：从锁定的 smoke 输入创建 full，客户端不能替换策略或参数。"""
+        import hashlib
+        from quant_research_engine.gui.saas.smoke_review import get_review, mark_review
+        engine = _get_engine(app)
+        uid = _current_user_id(app, engine)
+        if uid is None:
+            return jsonify({"ok": False, "error": "请先登录"}), 401
+        action = str((request.get_json(silent=True) or {}).get("action") or "")
+        if action not in {"approve", "reject"}:
+            return jsonify({"ok": False, "error": "action 须为 approve/reject"}), 400
+        with engine.begin() as conn:
+            review = get_review(conn, job_id=job_id, user_id=uid, for_update=True)
+            if review is None:
+                return jsonify({"ok": False, "error": "任务不存在"}), 404
+            job = conn.execute(text(
+                "SELECT j.*,s.name AS strategy_name,s.yaml AS strategy_yaml,"
+                "s.nl_text AS strategy_nl_text,s.entry_mode AS strategy_entry_mode,"
+                "s.wizard_state AS strategy_wizard_state FROM jobs j "
+                "JOIN strategies s ON s.id=j.strategy_id WHERE j.id=:id AND j.user_id=:uid"
+            ), {"id": job_id, "uid": uid}).mappings().first()
+        if job is None or job["kind"] != "smoke":
+            return jsonify({"ok": False, "error": "任务不存在"}), 404
+        if review["status"] == "approved" and review["full_job_id"] is not None:
+            return jsonify({"ok": True, "status": "approved",
+                            "full_job_id": review["full_job_id"], "deduped": True})
+        if review["status"] != "pending":
+            return jsonify({"ok": False, "error": "该冒烟结果已完成审核"}), 409
+        if job["status"] != "completed":
+            return jsonify({"ok": False, "error": "冒烟任务尚未成功完成"}), 409
+        snapshot = job["input_snapshot"] or {}
+        yaml_text = str(snapshot.get("yaml") or job["strategy_yaml"] or "")
+        if hashlib.sha256(yaml_text.encode("utf-8")).hexdigest() != review["strategy_sha256"]:
+            return jsonify({"ok": False, "error": "策略已变化，请重新执行冒烟测试"}), 409
+        upload_root = Path(_cfg(app, "SAAS_UPLOAD_DIR", "outputs/saas_uploads") or "outputs/saas_uploads")
+        from quant_research_engine.gui.saas.smoke_review import cleanup_terminal_smoke
+        if action == "reject":
+            with engine.begin() as conn:
+                mark_review(conn, job_id=job_id, status="rejected")
+            cleanup_terminal_smoke(engine, upload_root, job_id)
+            return jsonify({"ok": True, "status": "rejected", "job_id": job_id})
+        payload = {
+            "yaml": yaml_text, "kind": "full", "params": review["full_params"],
+            "name": job["strategy_name"], "idempotency_key": f"smoke-{job_id}-full-v1",
+            "nl_text": snapshot.get("nl_text", job["strategy_nl_text"]),
+            "entry_mode": snapshot.get("entry_mode", job["strategy_entry_mode"]),
+            "wizard_state": snapshot.get("wizard_state", job["strategy_wizard_state"]),
+        }
+        headers = dict(request.headers)
+        with app.test_request_context("/api/saas/jobs", method="POST", json=payload, headers=headers):
+            created = app.make_response(api_create_job())
+        created_body = created.get_json(silent=True) or {}
+        if created.status_code != 200 or not created_body.get("job_id"):
+            return created
+        full_id = int(created_body["job_id"])
+        with engine.begin() as conn:
+            mark_review(conn, job_id=job_id, status="approved", full_job_id=full_id)
+        cleanup_terminal_smoke(engine, upload_root, job_id)
+        return jsonify({"ok": True, "status": "approved", "job_id": job_id,
+                        "full_job_id": full_id, "deduped": created_body.get("deduped", False)})
 
     @app.post("/api/jobs/<int:job_id>/cancel")
     @app.post("/api/saas/jobs/<int:job_id>/cancel")
@@ -4509,9 +4606,9 @@ def create_saas_app() -> Flask:
                     {"id": job_id},
                 )
                 if job["kind"] == "smoke":
-                    from quant_research_engine.smoke_cleanup import cleanup_smoke_upload
+                    from quant_research_engine.gui.saas.smoke_review import cleanup_terminal_smoke
                     upload_root = Path(_cfg(app, "SAAS_UPLOAD_DIR", "outputs/saas_uploads") or "outputs/saas_uploads")
-                    cleanup_smoke_upload(upload_root, job_id, kind="smoke")
+                    cleanup_terminal_smoke(engine, upload_root, job_id, connection=conn)
                 return jsonify({"ok": True, "status": "completed"})
             conn.execute(
                 text("UPDATE jobs SET status='uploading', upload_token=:tok, "
@@ -4590,8 +4687,8 @@ def create_saas_app() -> Flask:
                 except Exception:
                     pass
             if job["kind"] == "smoke":
-                from quant_research_engine.smoke_cleanup import cleanup_smoke_upload
-                cleanup_smoke_upload(upload_root, job_id, kind="smoke")
+                from quant_research_engine.gui.saas.smoke_review import cleanup_terminal_smoke
+                cleanup_terminal_smoke(engine, upload_root, job_id)
         return jsonify({"ok": True, "status": "completed", "uploaded": uploaded})
 
     @app.post("/api/worker/jobs/<int:job_id>/fail")
@@ -4624,9 +4721,9 @@ def create_saas_app() -> Flask:
                     {"em": error_message, "id": job_id},
                 )
                 if job["kind"] == "smoke":
-                    from quant_research_engine.smoke_cleanup import cleanup_smoke_upload
+                    from quant_research_engine.gui.saas.smoke_review import cleanup_terminal_smoke
                     upload_root = Path(_cfg(app, "SAAS_UPLOAD_DIR", "outputs/saas_uploads") or "outputs/saas_uploads")
-                    cleanup_smoke_upload(upload_root, job_id, kind="smoke")
+                    cleanup_terminal_smoke(engine, upload_root, job_id)
                 return jsonify({"ok": True, "job_id": job_id, "status": "canceled"})
             if not retryable or job["attempts"] >= job["max_attempts"]:
                 conn.execute(
@@ -4636,9 +4733,9 @@ def create_saas_app() -> Flask:
                 )
                 final_status = "failed"
                 if job["kind"] == "smoke":
-                    from quant_research_engine.smoke_cleanup import cleanup_smoke_upload
+                    from quant_research_engine.gui.saas.smoke_review import cleanup_terminal_smoke
                     upload_root = Path(_cfg(app, "SAAS_UPLOAD_DIR", "outputs/saas_uploads") or "outputs/saas_uploads")
-                    cleanup_smoke_upload(upload_root, job_id, kind="smoke")
+                    cleanup_terminal_smoke(engine, upload_root, job_id)
             else:
                 conn.execute(
                     text("UPDATE jobs SET status='queued', error_class=:ec, error_message=:em, "
@@ -5617,6 +5714,7 @@ def create_saas_app() -> Flask:
             server["disk"] = {"total": usage.total, "used": usage.used, "free": usage.free}
         except OSError:
             server["disk"] = None
+        from quant_research_engine.gui.saas.payments import payment_console_view
         return jsonify({"ok": True, "users": _jsonable(dict(users)),
                         "jobs": _jsonable(dict(jobs)),
                         "jobs_today_success_rate": (jobs["completed_today"] / terminal_today) if terminal_today else None,
@@ -5638,6 +5736,7 @@ def create_saas_app() -> Flask:
                             "cache_hits": int(nl_cache["hits"]),
                         },
                         "membership_ops": _membership_ops_view(engine),
+                        "payment_access": payment_console_view(app),
                         "scope_policy": {
                             "max_random_n": membership.MAX_RANDOM_UNIVERSE,
                             "large_scale_coverage": membership.LARGE_SCALE_COVERAGE,

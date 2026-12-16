@@ -304,6 +304,7 @@
         metric('待审因子', d.pending_factor_requests);
       renderNlCompile(d.nl || {});
       renderMembershipOps(d.membership_ops || {});
+      renderPaymentAccess(d.payment_access || {});
       renderScopePolicy(d.scope_policy || {});
       renderAgentApi(d.agent_api || {});
       var sv = d.server || {};
@@ -344,6 +345,14 @@
       metric('单次回测已核销', Number(ops.single_run_consumed || 0)) +
       metric('对账异常', Number(ops.reconciliation_issues || 0)) +
       metric('上线通知登记', Number(ops.launch_subscriptions || 0));
+  }
+
+  function renderPaymentAccess(access){
+    var el = document.getElementById('ov-membership-ops');
+    if (!el) return;
+    el.innerHTML += metric('支付灰度', access.enabled ? '已开启' : '已关闭') +
+      metric('内测白名单', access.scope === 'all' ? '全部登录用户' : Number(access.allowed_users || 0) + ' 人') +
+      metric('Native配置', access.native_configured ? '已配置' : '未配置');
   }
 
   function renderScopePolicy(scope){

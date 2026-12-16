@@ -7,6 +7,10 @@
     <p>无需任何代码回测基础，把你的想法，变成可验证的策略。</p>
     <p style="font-size:15px"><a class="inl" href="/saas/">← 我的回测记录</a></p>
   </div>
+  <section class="card hidden" id="pending-smoke-reviews">
+    <h2>待确认冒烟结果</h2>
+    <div id="pending-smoke-list"></div>
+  </section>
 
   <!-- 三入口卡 + PCB 排线（冻结版结构） -->
   <div class="entry-grid" id="entryGrid">
@@ -177,7 +181,7 @@
   <div class="modal-mask" id="guest-modal">
     <div class="modal">
       <h3>游客免登录测试</h3>
-      <p id="guest-modal-text">游客可免登录测试策略：<b>最多 10 只股票（自选不足自动随机补齐）· 近 10 年区间 · 每日 1 次 · 结果次日清空</b>。<br>
+      <p id="guest-modal-text">游客可免登录测试策略：<b>最多 1 只股票（自选不足自动随机补齐）· 近 5 年区间 · 每日 1 次 · 结果次日清空</b>。<br>
       注册会员可解锁：全部功能（全市场/板块/不限股票数/不限次数）、记录永久保存。</p>
       <p class="result-box err" id="guest-modal-err" style="display:none"></p>
       <div class="m-actions">
@@ -1025,6 +1029,7 @@ async function createJob(kind){
     // 提交包裹 15 秒超时：提交慢时给可重试的明确错误，避免遮罩无限等待
     return await newRequestWithTimeout('/api/saas/jobs', {json: {
       yaml: applyName(strategyYaml), kind,
+      review_required: kind === 'smoke',
       name: $('#p-sname').value.trim() || '未命名策略',
       nl_text: entryMode === 'nl' ? $('#nl-text').value.trim().slice(0, 2000) : null,
       // CR-2026-10-04 模块一：落创建入口模式 + 向导结构化快照（策略资产还原用）
@@ -1296,12 +1301,11 @@ async function startRun(){
     if (!n || n < 1 || n > 2000){ pipeFailAt(1, '随机数量 N 须为 1~2000 的正整数。'); return; }
   }
   if (scope === 'codes' && !$('#param-codes').value.trim()){ pipeFailAt(1, '选择了「指定股票代码」但未填写代码。'); return; }
-  // 游客硬约束前置校验（QRE-SAAS-GUEST-FLOW-2 + 2026-10-04 内测调整）：
-  // 指定股票代码（≤10 只，不足云端标 worker 随机补齐）或随机股票（N≤10）
+  // 游客硬约束前置校验：与 tier_policies 的 1 只默认权益一致。
   if (isGuest()){
     if (scope === 'random'){
       const n = parseInt($('#p-random-n').value, 10);
-      if (!n || n < 1 || n > 10){ pipeFailAt(1, '游客随机股票数量须为 1~10 只。注册会员后不限'); return; }
+      if (!n || n !== 1){ pipeFailAt(1, '游客随机股票数量为 1 只。注册会员后可扩大范围'); return; }
     } else if (scope === 'codes'){
       const gcodes = ($('#param-codes').value || '').split(/[，,\s]+/).filter(Boolean);
       if (gcodes.length < 1){
@@ -1309,9 +1313,9 @@ async function startRun(){
         $('#param-codes').focus();
         return;
       }
-      if (gcodes.length > 10){ pipeFailAt(1, '游客最多回测 10 只股票（当前 ' + gcodes.length + ' 只）。注册会员后不限数量'); return; }
+      if (gcodes.length > 1){ pipeFailAt(1, '游客最多回测 1 只股票。注册会员后可扩大范围'); return; }
     } else {
-      pipeFailAt(1, '游客可选「指定股票代码」（最多 10 只）或「随机股票」（≤10 只）——板块/全市场需注册会员。');
+      pipeFailAt(1, '游客可选「指定股票代码」（最多 1 只）或「随机股票」（1 只）——板块/全市场需注册会员。');
       return;
     }
   }
@@ -1336,7 +1340,7 @@ async function startRun(){
       $('#pipe-2 .pipe-name').textContent = '冒烟测试：游客单股回测自动跳过';
       LabUI.pipeDone(pipeEl, 2, '跳过');
       LabUI.pipeDoing(pipeEl, 3);
-      LabUI.waitMask.update({title: '提交任务中…', sub: '游客体验回测（≤10 只 · 近 10 年），提交后自动跳转结果页'});
+      LabUI.waitMask.update({title: '提交任务中…', sub: '游客体验回测（1 只 · 近 5 年），提交后自动跳转结果页'});
       const gfullId = await createJob('full');
       LabUI.pipeDone(pipeEl, 3, '已提交');
       abort();
@@ -1359,38 +1363,11 @@ async function startRun(){
       }
       abort(); return;
     }
-    LabUI.pipeDone(pipeEl, 2, '冒烟通过');
-    // ③ 全量（大范围标的先弹耗时确认护栏，用户确认后才提交）
-    const est = largeUniverseEstimate();
-    if (est){
-      LabUI.waitMask.hide();  // 护栏弹层（z-80）需在遮罩之上可见，先关遮罩
-      const go = await confirmBigUniverse(est);
-      if (!go){
-        abort();
-        pipeEl.style.display = 'none';  // 用户取消：收起流水线，可改小范围后重跑
-        return;
-      }
-      LabUI.waitMask.show({title: '提交任务中…', sub: '正在提交全量回测任务'});
-    }
-    LabUI.pipeDoing(pipeEl, 3);
-    const fullId = await createJob('full');
-    LabUI.pipeDone(pipeEl, 3, '已提交');
-    pipeRunning = false; btn.disabled = false; btn.style.opacity = '';
-    // 第二段：已提交排队中——用户选后台运行或继续等待（等待则轮询完成后跳结果页）
-    LabUI.waitMask.update({
-      title: '已提交，排队执行中',
-      sub: '任务在云端运行，关闭页面不影响结果',
-      buttons: [
-        {label: '后台运行，查看记录', onClick: () => { location.href = '/saas/profile'; }},
-        {label: '继续等待', primary: true, keepMask: true, onClick: async () => {
-          LabUI.waitMask.update({title: '任务执行中…', sub: '完成后自动跳转结果页；也可随时去「个人信息」查看进度', buttons: []});
-          try { await pollJob(fullId); } catch (_e) { /* 超时/失败同样跳任务页看状态 */ }
-          LabUI.waitMask.hide();
-          location.href = '/saas/jobs/' + fullId + (saasToken() ? '' : '?guest=1');
-          return true;
-        }},
-      ],
-    });
+    LabUI.pipeDone(pipeEl, 2, '冒烟完成，等待确认');
+    $('#pipe-3 .pipe-name').textContent = '完整回测（等待用户确认后提交）';
+    abort();
+    location.href = '/saas/jobs/' + smokeId;
+    return;
   } catch (e) {
     if (e.message !== 'unauthorized'){
       const doing3 = pipeEl.querySelector('#pipe-3.doing');
@@ -1402,15 +1379,34 @@ async function startRun(){
   }
 }
 
+async function loadPendingSmokeReviews(){
+  if (!SAAS_BYPASS && !saasToken()) return;
+  const card = $('#pending-smoke-reviews');
+  try {
+    const r = await apiFetch('/api/saas/smoke-reviews/pending', {redirectOn401: false});
+    const d = await r.json();
+    if (!r.ok || !d.ok) return;
+    const rows = d.reviews || [];
+    card.classList.toggle('hidden', rows.length === 0);
+    $('#pending-smoke-list').innerHTML = rows.map(row =>
+      '<div class="result-action-buttons"><a class="btn btn-primary" href="/saas/jobs/' + Number(row.job_id) + '">检查并确认</a><strong>' + esc(row.strategy_name || '未命名策略') + '</strong></div>'
+    ).join('');
+  } catch (e) {
+    // 未登录/暂不可用时不影响新建策略；用户仍可从原任务链接进入。
+    card.classList.add('hidden');
+  }
+}
+
 // init（因子目录/板块名单为只读元数据，游客同样加载——2026-09-26 游客死循环热修后匿名开放；
 // 提交时才按游客/会员配额收口）
 setRangeYears(2);
 refreshPreview();
 loadFactorCatalog();
 maybeAutoName();
+loadPendingSmokeReviews();
 
-// 游客界面收口（QRE-SAAS-GUEST-FLOW-2 + 2026-10-04 内测调整）：
-// 标的可选「指定股票代码」（≤10 只，不足自动补齐）或「随机股票」（≤10 只），
+// 游客界面收口：与当前 1 只 / 5 年默认权益一致。
+// 标的可选「指定股票代码」（1 只）或「随机股票」（1 只），
 // 板块/全市场隐藏；3 号入口（策略代码）置灰并标注登录可用；大范围护栏对游客不生效
 if (isGuest()){
   $$('input[name="scope"]').forEach(r => {
@@ -1419,7 +1415,7 @@ if (isGuest()){
   const cr = document.querySelector('input[name="scope"][value="codes"]');
   if (cr){ cr.checked = true; cr.dispatchEvent(new Event('change')); }
   const rn = $('#p-random-n');
-  if (rn) rn.max = 10;
+  if (rn) rn.max = 1;
   const yc = document.querySelector('.entry-card[data-entry="yaml"]');
   if (yc){
     yc.style.opacity = .5;

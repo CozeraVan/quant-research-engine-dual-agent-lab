@@ -46,6 +46,10 @@ def app(saas_db):
     app.config["SAAS_WORKER_TOKEN"] = WORKER_TOKEN
     app.config["SAAS_DEV_AUTH"] = "1"
     app.config["SAAS_AUTH_CHANNEL"] = "stub"
+    # 既有订单用例显式开启全用户灰度；默认关闭与白名单由专项用例覆盖。
+    app.config["QRE_PAYMENT_ENABLED"] = "1"
+    app.config["QRE_PAYMENT_ALLOWED_USER_IDS"] = "*"
+    app.config["QRE_PAYMENT_TERMS_VERSION"] = ""
     # 控制台/队列旧用例显式使用不限量策略；新会员额度由专项用例覆盖。
     from quant_research_engine.gui.saas.app import _get_engine
     from sqlalchemy import text
@@ -927,3 +931,286 @@ def test_single_run_refund_preserves_membership_and_used_credit_is_not_refundabl
     assert consumed_refund.status_code == 409
     with app.extensions['saas_engine'].connect() as conn:
         assert conn.execute(text('SELECT tier FROM users WHERE id=:uid'), {'uid': uid}).scalar_one() == 'starter'
+
+
+def test_payment_order_creation_requires_explicit_enable_and_allowlist(client, app):
+    uid = _make_user(app, '13800050040')
+    headers = {'X-User-Id': str(uid)}
+    app.config['QRE_PAYMENT_ENABLED'] = '0'
+    app.config['QRE_PAYMENT_ALLOWED_USER_IDS'] = str(uid)
+    disabled = client.post('/api/saas/membership/orders', json={'sku': 'single_full'}, headers=headers)
+    assert disabled.status_code == 403
+    assert disabled.get_json()['code'] == 'payment_disabled'
+
+    app.config['QRE_PAYMENT_ENABLED'] = '1'
+    app.config['QRE_PAYMENT_ALLOWED_USER_IDS'] = ''
+    not_allowed = client.post('/api/saas/membership/orders', json={'sku': 'single_full'}, headers=headers)
+    assert not_allowed.status_code == 403
+    assert not_allowed.get_json()['code'] == 'payment_not_allowed'
+
+    app.config['QRE_PAYMENT_ALLOWED_USER_IDS'] = str(uid)
+    allowed = client.post('/api/saas/membership/orders', json={'sku': 'single_full'}, headers=headers)
+    assert allowed.status_code == 201
+
+
+def test_payment_products_expose_only_scoped_purchase_state(client, app):
+    uid = _make_user(app, '13800050041')
+    app.config['QRE_PAYMENT_ENABLED'] = '1'
+    app.config['QRE_PAYMENT_ALLOWED_USER_IDS'] = str(uid)
+    own = client.get('/api/saas/membership/products', headers={'X-User-Id': str(uid)}).get_json()
+    assert own['payment']['enabled'] is True
+    assert own['payment']['can_purchase'] is True
+    assert 'allowed_user_ids' not in own['payment']
+    assert all('can_purchase' in product for product in own['products'])
+    other = _make_user(app, '13800050042')
+    denied = client.get('/api/saas/membership/products', headers={'X-User-Id': str(other)}).get_json()
+    assert denied['payment']['can_purchase'] is False
+
+
+def test_payment_console_uses_same_gate_source(client, app):
+    from quant_research_engine.gui.saas.payments import payment_console_view
+    app.config['QRE_PAYMENT_ENABLED'] = '1'
+    app.config['QRE_PAYMENT_ALLOWED_USER_IDS'] = '11, 12,11'
+    assert payment_console_view(app) == {
+        'enabled': True, 'allowed_users': 2, 'scope': 'allowlist', 'native_configured': False,
+    }
+
+
+def test_payment_console_template_displays_live_gate():
+    from pathlib import Path
+    template = Path('src/quant_research_engine/gui/saas/templates/console.html').read_text()
+    assert 'renderPaymentAccess(d.payment_access' in template
+    assert '支付灰度' in template
+    assert '内测白名单' in template
+    assert 'Native配置' in template
+
+
+def test_native_order_contains_local_qr_data(client, app, monkeypatch):
+    from quant_research_engine.gui.saas.wechat_native import NativeClient, NativeConfig
+    uid = _make_user(app, '13800050043')
+    config = NativeConfig('mch-1', 'app-1', 'serial', 'private', 'platform', 'https://example.test/notify')
+    monkeypatch.setattr(NativeConfig, 'from_env', classmethod(lambda cls: config))
+    monkeypatch.setattr(NativeClient, 'create_order', lambda self, **kwargs: 'weixin://paid-beta-order')
+    created = client.post('/api/saas/membership/orders', json={'sku': 'single_full'},
+                          headers={'X-User-Id': str(uid)})
+    payload = created.get_json()
+    assert created.status_code == 201
+    assert payload['code_url'] == 'weixin://paid-beta-order'
+    assert payload['qr_code_data_uri'].startswith('data:image/svg+xml;base64,')
+
+
+def test_paid_order_records_current_terms_acceptance(client, app):
+    from sqlalchemy import text
+    uid = _make_user(app, '13800050044')
+    app.config['QRE_PAYMENT_TERMS_VERSION'] = '2026-12-16'
+    headers = {'X-User-Id': str(uid)}
+    missing = client.post('/api/saas/membership/orders', json={'sku': 'single_full'}, headers=headers)
+    assert missing.status_code == 400
+    assert missing.get_json()['code'] == 'terms_required'
+    accepted = client.post('/api/saas/membership/orders', json={
+        'sku': 'single_full', 'accepted_terms': True}, headers=headers)
+    assert accepted.status_code == 201
+    with app.extensions['saas_engine'].connect() as conn:
+        row = conn.execute(text(
+            "SELECT terms_version,accepted_terms_at IS NOT NULL AS accepted FROM membership_orders"
+        )).mappings().one()
+    assert row['terms_version'] == '2026-12-16' and row['accepted'] is True
+
+
+def test_native_refund_uses_server_side_order_amounts(monkeypatch):
+    from quant_research_engine.gui.saas.wechat_native import NativeClient, NativeConfig
+    calls = []
+    class Response:
+        status_code = 200
+        def json(self):
+            return {'refund_id': 'channel-refund-1', 'status': 'PROCESSING'}
+    class Session:
+        def request(self, method, url, **kwargs):
+            calls.append((method, url, kwargs))
+            return Response()
+    config = NativeConfig('mch-1', 'app-1', 'serial', 'private', 'platform', 'https://example.test/notify')
+    monkeypatch.setattr(NativeClient, '_authorization', lambda self, method, path, body: 'signed')
+    client = NativeClient(config, session=Session())
+    result = client.create_refund(order_id='order-1', refund_id='refund-1', amount=2990, total=2990)
+    assert result['refund_id'] == 'channel-refund-1'
+    method, url, kwargs = calls[0]
+    assert method == 'POST' and url.endswith('/v3/refund/domestic/refunds')
+    assert kwargs['data']
+    import json
+    body = json.loads(kwargs['data'])
+    assert body['out_trade_no'] == 'order-1' and body['out_refund_no'] == 'refund-1'
+    assert body['amount'] == {'refund': 2990, 'total': 2990, 'currency': 'CNY'}
+    client.query_refund('refund-1')
+    assert calls[1][1].endswith('/v3/refund/domestic/refunds/refund-1')
+
+
+def test_native_refund_revokes_only_after_channel_success(client, app, monkeypatch):
+    from sqlalchemy import text
+    from quant_research_engine.gui.saas.wechat_native import NativeClient, NativeConfig
+    uid = _make_user(app, '13800050045')
+    headers = {'X-User-Id': str(uid)}
+    config = NativeConfig('mch-1', 'app-1', 'serial', 'private', 'platform', 'https://example.test/notify')
+    monkeypatch.setattr(NativeConfig, 'from_env', classmethod(lambda cls: config))
+    monkeypatch.setattr(NativeClient, 'create_order', lambda self, **kwargs: 'weixin://refund-order')
+    app.config['SAAS_PAYMENT_SIMULATOR'] = True
+    created = client.post('/api/saas/membership/orders', json={'sku': 'starter'}, headers=headers)
+    order_id = created.get_json()['order']['id']
+    client.post(f'/api/saas/membership/orders/{order_id}/simulate-pay', headers=headers)
+    monkeypatch.setattr(NativeClient, 'create_refund', lambda self, **kwargs: {
+        'refund_id': 'channel-refund-2', 'status': 'PROCESSING'})
+    requested = client.post(f'/api/saas/membership/orders/{order_id}/refund', headers=headers)
+    assert requested.status_code == 200
+    assert requested.get_json()['refund']['status'] == 'PROCESSING'
+    with app.extensions['saas_engine'].connect() as conn:
+        assert conn.execute(text('SELECT status FROM membership_orders WHERE id=:id'), {'id': order_id}).scalar_one() == 'fulfilled'
+        assert conn.execute(text('SELECT tier FROM users WHERE id=:uid'), {'uid': uid}).scalar_one() == 'starter'
+    monkeypatch.setattr(NativeClient, 'query_refund', lambda self, refund_id: {
+        'refund_id': 'channel-refund-2', 'out_trade_no': order_id,
+        'status': 'SUCCESS', 'amount': {'refund': 2990, 'total': 2990}})
+    completed = client.post(f'/api/saas/membership/orders/{order_id}/refund/query', headers=headers)
+    assert completed.status_code == 200
+    assert completed.get_json()['order']['status'] == 'refunded'
+    with app.extensions['saas_engine'].connect() as conn:
+        assert conn.execute(text('SELECT tier FROM users WHERE id=:uid'), {'uid': uid}).scalar_one() == 'member'
+        assert conn.execute(text("SELECT status FROM membership_entitlements WHERE order_id=:id"), {'id': order_id}).scalar_one() == 'revoked'
+    again = client.post(f'/api/saas/membership/orders/{order_id}/refund/query', headers=headers)
+    assert again.status_code == 200 and again.get_json()['deduped'] is True
+
+
+def test_failed_single_run_restores_same_entitlement_once(client, app):
+    from sqlalchemy import text
+    uid = _make_user(app, '13800050046')
+    order_id = _buy_single_run(client, app, uid)
+    headers = {'X-User-Id': str(uid)}
+    with app.extensions['saas_engine'].begin() as conn:
+        conn.execute(text("UPDATE tier_policies SET max_days=3653 WHERE tier='member'"))
+    app.extensions.setdefault('tier_policy_cache', {}).clear()
+    created = client.post('/api/saas/jobs', json={
+        'yaml': "signal:\n  entry: 'true'\n", 'kind': 'full', 'name': 'single-restore',
+        'params': {'universe': {'group': 'market', 'key': 'all'},
+                   'start': '2005-01-01', 'end': '2025-12-31'}}, headers=headers)
+    job_id = created.get_json()['job_id']
+    with app.extensions['saas_engine'].begin() as conn:
+        conn.execute(text("UPDATE jobs SET status='failed' WHERE id=:id"), {'id': job_id})
+    listed = client.get('/api/saas/membership/orders', headers=headers).get_json()['orders']
+    assert listed[0]['can_restore_single'] is True
+    restored = client.post(f'/api/saas/membership/orders/{order_id}/restore-single-run', headers=headers)
+    assert restored.status_code == 200 and restored.get_json()['restored'] is True, restored.get_json()
+    with app.extensions['saas_engine'].connect() as conn:
+        row = conn.execute(text(
+            "SELECT status,consumed_at,consumed_job_id FROM membership_entitlements WHERE order_id=:id"
+        ), {'id': order_id}).mappings().one()
+    assert row['status'] == 'active' and row['consumed_at'] is None and row['consumed_job_id'] is None
+    again = client.post(f'/api/saas/membership/orders/{order_id}/restore-single-run', headers=headers)
+    assert again.status_code == 200 and again.get_json()['deduped'] is True
+
+
+def test_completed_single_run_cannot_be_restored(client, app):
+    from sqlalchemy import text
+    uid = _make_user(app, '13800050047')
+    order_id = _buy_single_run(client, app, uid)
+    headers = {'X-User-Id': str(uid)}
+    with app.extensions['saas_engine'].begin() as conn:
+        conn.execute(text("UPDATE tier_policies SET max_days=3653 WHERE tier='member'"))
+    app.extensions.setdefault('tier_policy_cache', {}).clear()
+    created = client.post('/api/saas/jobs', json={
+        'yaml': "signal:\n  entry: 'true'\n", 'kind': 'full', 'name': 'single-complete',
+        'params': {'universe': {'group': 'market', 'key': 'all'},
+                   'start': '2005-01-01', 'end': '2025-12-31'}}, headers=headers)
+    job_id = created.get_json()['job_id']
+    with app.extensions['saas_engine'].begin() as conn:
+        conn.execute(text("UPDATE jobs SET status='completed' WHERE id=:id"), {'id': job_id})
+    response = client.post(f'/api/saas/membership/orders/{order_id}/restore-single-run', headers=headers)
+    assert response.status_code == 409
+
+
+def test_refunding_one_renewal_preserves_other_active_membership(client, app):
+    from sqlalchemy import text
+    uid = _make_user(app, '13800050048')
+    headers = {'X-User-Id': str(uid)}
+    app.config['SAAS_PAYMENT_SIMULATOR'] = True
+    orders = []
+    for _ in range(2):
+        created = client.post('/api/saas/membership/orders', json={'sku': 'starter'}, headers=headers)
+        order_id = created.get_json()['order']['id']
+        client.post(f'/api/saas/membership/orders/{order_id}/simulate-pay', headers=headers)
+        orders.append(order_id)
+    with app.extensions['saas_engine'].connect() as conn:
+        before = conn.execute(text('SELECT member_expire_at FROM users WHERE id=:uid'), {'uid': uid}).scalar_one()
+    refunded = client.post(f'/api/saas/membership/orders/{orders[0]}/simulate-refund', headers=headers)
+    assert refunded.status_code == 200
+    with app.extensions['saas_engine'].connect() as conn:
+        row = conn.execute(text('SELECT tier,member_expire_at FROM users WHERE id=:uid'), {'uid': uid}).mappings().one()
+    assert row['tier'] == 'starter' and row['member_expire_at'] == before
+
+
+def test_late_payment_callback_cannot_reactivate_refunded_order(client, app, monkeypatch):
+    from quant_research_engine.gui.saas.wechat_native import NativeClient, NativeConfig
+    uid = _make_user(app, '13800050049')
+    headers = {'X-User-Id': str(uid)}
+    app.config['SAAS_PAYMENT_SIMULATOR'] = True
+    created = client.post('/api/saas/membership/orders', json={'sku': 'starter'}, headers=headers)
+    order_id = created.get_json()['order']['id']
+    client.post(f'/api/saas/membership/orders/{order_id}/simulate-pay', headers=headers)
+    client.post(f'/api/saas/membership/orders/{order_id}/simulate-refund', headers=headers)
+    config = NativeConfig('mch-1', 'app-1', 'serial', 'private', 'platform', 'https://example.test/notify')
+    monkeypatch.setattr(NativeConfig, 'from_env', classmethod(lambda cls: config))
+    monkeypatch.setattr(NativeClient, 'verify_callback', lambda self, body, headers: {
+        'out_trade_no': order_id, 'trade_state': 'SUCCESS', 'mchid': 'mch-1', 'amount': {'total': 2990}})
+    response = client.post('/api/saas/membership/payments/wechat/notify', data=b'{}')
+    assert response.status_code == 200 and response.get_json()['status'] == 'refunded'
+    with app.extensions['saas_engine'].connect() as conn:
+        from sqlalchemy import text
+        assert conn.execute(text('SELECT status FROM membership_orders WHERE id=:id'), {'id': order_id}).scalar_one() == 'refunded'
+        assert conn.execute(text('SELECT tier FROM users WHERE id=:uid'), {'uid': uid}).scalar_one() == 'member'
+
+
+def test_refund_request_failure_can_retry_same_refund(client, app, monkeypatch):
+    from sqlalchemy import text
+    from quant_research_engine.gui.saas.wechat_native import NativeClient, NativeConfig
+    uid = _make_user(app, '13800050050')
+    headers = {'X-User-Id': str(uid)}
+    config = NativeConfig('mch-1', 'app-1', 'serial', 'private', 'platform', 'https://example.test/notify')
+    monkeypatch.setattr(NativeConfig, 'from_env', classmethod(lambda cls: config))
+    monkeypatch.setattr(NativeClient, 'create_order', lambda self, **kwargs: 'weixin://refund-retry')
+    app.config['SAAS_PAYMENT_SIMULATOR'] = True
+    created = client.post('/api/saas/membership/orders', json={'sku': 'starter'}, headers=headers)
+    order_id = created.get_json()['order']['id']
+    client.post(f'/api/saas/membership/orders/{order_id}/simulate-pay', headers=headers)
+    attempts = []
+    def flaky(self, **kwargs):
+        attempts.append(kwargs['refund_id'])
+        if len(attempts) == 1:
+            raise RuntimeError('temporary failure')
+        return {'refund_id': 'channel-refund-retry', 'status': 'PROCESSING'}
+    monkeypatch.setattr(NativeClient, 'create_refund', flaky)
+    failed = client.post(f'/api/saas/membership/orders/{order_id}/refund', headers=headers)
+    assert failed.status_code == 502
+    with app.extensions['saas_engine'].connect() as conn:
+        assert conn.execute(text('SELECT status FROM membership_orders WHERE id=:id'), {'id': order_id}).scalar_one() == 'fulfilled'
+        assert conn.execute(text('SELECT status FROM refunds WHERE order_id=:id'), {'id': order_id}).scalar_one() == 'ERROR'
+    retry = client.post(f'/api/saas/membership/orders/{order_id}/refund', headers=headers)
+    assert retry.status_code == 200 and retry.get_json()['refund']['status'] == 'PROCESSING'
+    assert len(set(attempts)) == 1
+
+
+def test_pending_native_order_can_restore_qr_after_reload(client, app, monkeypatch):
+    from sqlalchemy import text
+    from quant_research_engine.gui.saas.wechat_native import NativeClient, NativeConfig
+    uid = _make_user(app, '13800050051')
+    other = _make_user(app, '13800050052')
+    config = NativeConfig('mch-1', 'app-1', 'serial', 'private', 'platform', 'https://example.test/notify')
+    monkeypatch.setattr(NativeConfig, 'from_env', classmethod(lambda cls: config))
+    monkeypatch.setattr(NativeClient, 'create_order', lambda self, **kwargs: 'weixin://reload-order')
+    created = client.post('/api/saas/membership/orders', json={'sku': 'single_full'},
+                          headers={'X-User-Id': str(uid)})
+    order_id = created.get_json()['order']['id']
+    with app.extensions['saas_engine'].connect() as conn:
+        assert conn.execute(text(
+            'SELECT payment_code_url FROM membership_orders WHERE id=:id'
+        ), {'id': order_id}).scalar_one() == 'weixin://reload-order'
+    detail = client.get(f'/api/saas/membership/orders/{order_id}', headers={'X-User-Id': str(uid)})
+    assert detail.status_code == 200
+    assert detail.get_json()['qr_code_data_uri'].startswith('data:image/svg+xml;base64,')
+    denied = client.get(f'/api/saas/membership/orders/{order_id}', headers={'X-User-Id': str(other)})
+    assert denied.status_code == 404 and 'qr_code_data_uri' not in denied.get_json()

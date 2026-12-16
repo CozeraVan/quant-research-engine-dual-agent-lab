@@ -53,7 +53,8 @@ def saas_db():
     _psql("postgres", "-c", f"CREATE DATABASE {db_name}")
     _psql(db_name, "-f", "deploy/saas/cloud_schema.sql")
     yield db_name
-    _psql("postgres", "-c", f"DROP DATABASE IF EXISTS {db_name}")
+    # 心跳线程可能在用例结束时仍持有连接；与项目其他临时库一样强制断开再清理。
+    _psql("postgres", "-c", f"DROP DATABASE IF EXISTS {db_name} WITH (FORCE)")
 
 
 @pytest.fixture()

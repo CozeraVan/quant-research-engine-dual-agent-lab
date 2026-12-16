@@ -78,6 +78,12 @@ queued ──claim──▶ leased ──首个心跳──▶ running ──res
 派生关系：`smoke` job completed 且带 `derive_full` 参数时，server 端自动创建对应
 `full` job（同 strategy + params 去掉 smoke 截断），`parent_job_id` 记录来源（可加列）。
 
+**2026-12-16 用户确认扩展（QRE-SMOKE-USER-CONFIRMATION）**：显式 `review_required=true`
+的登录用户 smoke 在创建时写入 `smoke_reviews`，锁定最终 YAML SHA-256 与完整参数。完成后
+`POST /api/saas/jobs/<id>/smoke-review` 的 approve 复用现有 `/api/jobs` 创建同源 full，reject
+不建 full；审核 pending 的 completed 产物延迟清理，决定后再清理。该路径优先于任何旧的自动
+派生描述，不改变内部非审核 smoke、游客单股直提或直接 full 的既有行为。
+
 关联表 `share_links`（QRE-SAAS-READONLY-SHARE，2026-10-26）：只读分享链接，`job_id
 REFERENCES jobs(id) ON DELETE CASCADE`（删 job 无孤儿，游客每日清理逻辑不变）、
 `owner_id REFERENCES users(id)`（仅登录 owner 可创建/撤销；游客不开放）、`expires_at`

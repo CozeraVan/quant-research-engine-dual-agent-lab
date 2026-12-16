@@ -19,6 +19,29 @@ This file is the source of truth for single-agent workflow recovery.
 > 32 项远期/挂起任务（来自 §7、§8 N1–N4、§11.4/§11.7 与 19/20/21/22 专项文档）。
 > 只报 A–E 会让用户误以为「挂起任务又不见了」——已因此被质疑多次，禁止再犯。
 
+### 2026-12-16 全量前冒烟用户确认（已部署，待人工验收）
+
+- 用户冒烟现保存审核单并跳真实结果页；确认后同源full，拒绝不建单，策略/参数不可篡改，重复批准幂等。pending清理延迟，普通内部smoke不变；新建页可找回待确认结果。
+- 相关337 passed/14 skipped；浏览器确认/拒绝零JS错误，证据`.tmp/smoke-review-browser/`。生产公开200/匿名审核401/审核单0，回滚`/tmp/qre-deploy-20261216T035756Z.bak`。
+- 未真实全量、未commit/push；真实支付仍关闭。最终完整回归4073 passed/38 skipped/1 failed，仅既有MACD数据偏差。
+
+### 2026-12-16 P0付费内测续（已部署，支付关闭，待真实验收）
+
+- 待支付刷新恢复、订单继续支付/退款/失败恢复和中文登录态已上线；浏览器7项零JS错误，扩展相关422 passed/14 skipped。
+- 生产回滚`/tmp/qre-deploy-20261216T023911Z.bak`，支付enabled/native仍false、真实订单0。最终完整回归4060 passed/38 skipped/1 failed；锁隔离和临时库清理已销项，仅MACD数据偏差独立待处理。未commit/push。
+
+### 2026-12-16 P0付费内测购买与回测闭环（已部署，支付关闭，待真实验收）
+
+- 默认关闭的支付开关+用户白名单、购买/二维码/协议/订单页面、Native真实退款、续费保护、迟到回调和失败单次恢复已完成；9090同源显示。
+- 隔离浏览器完成非白名单拒绝、单次购买→回测结果、会员开通与375px，零JS错误；相关374 passed/14 skipped。证据`.tmp/paid-beta-browser/`，脚本`deploy/saas/public-beta-audit/paid_beta_browser_audit.py`。
+- 生产enabled=false、native_configured=false，无真实订单/资金/全量回测；回滚`/tmp/qre-deploy-20261215T194102Z.bak`。下一门为商户就绪后的54号真实收退款/对账验收。未commit/push。
+
+### 2026-12-10 回测引擎10倍性能专项（未达标，停止实验）
+
+- 实验分支`perf/backtest-10x`，回退基线`ec1ce47`；未部署生产、未commit/push。权威专项`52_BACKTEST_PERFORMANCE_10X_2026-12-10.md`。
+- 同8核/单任务下250股因子122.496→4.381s、行情26.984→3.312s；非profile单块backtest 38.495s、RSS约800MiB。192股原run逐值通过，其他不适用项已记录。
+- 第五版全期约4分30秒仅约166股，无法达到10倍已停止；最终相关289 passed。没有完整最终倍率，禁止部署/提交；后续须单独处理TimescaleDB随机I/O架构。
+
 ### 2026-12-10 注册canonical通用时间外研究（已部署，待验收）
 
 - `factor_campaign.py`支持注册canonical，训练分位阈值锁定、安全resume共用；31项测试和通道B真实5股通过。门禁要求训练/测试正总收益，未全量。证据`.tmp/factor-campaign-channel-b-smoke/`，未commit/push。

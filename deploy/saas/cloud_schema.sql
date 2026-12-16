@@ -773,3 +773,39 @@ BEGIN
     GRANT USAGE,SELECT ON SEQUENCE feature_subscriptions_id_seq TO aguhuice;
   END IF;
 END $$;
+
+-- QRE-PAID-BETA-PURCHASE（2026-12-16）：协议留痕与真实退款，全量退款成功才撤销权益。
+ALTER TABLE membership_orders ADD COLUMN IF NOT EXISTS terms_version TEXT;
+ALTER TABLE membership_orders ADD COLUMN IF NOT EXISTS accepted_terms_at TIMESTAMPTZ;
+ALTER TABLE membership_orders ADD COLUMN IF NOT EXISTS payment_code_url TEXT;
+CREATE TABLE IF NOT EXISTS refunds (
+    id TEXT PRIMARY KEY,order_id TEXT NOT NULL UNIQUE REFERENCES membership_orders(id),
+    channel_refund_id TEXT,amount_cents INT NOT NULL,status TEXT NOT NULL,
+    reason TEXT NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    completed_at TIMESTAMPTZ
+);
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='aguhuice') THEN
+    GRANT SELECT,INSERT,UPDATE,DELETE ON refunds TO aguhuice;
+  END IF;
+END $$;
+
+-- QRE-SMOKE-USER-CONFIRMATION（2026-12-16）：保存原策略/完整参数，批准后同源建full。
+CREATE TABLE IF NOT EXISTS smoke_reviews (
+    job_id BIGINT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
+    user_id BIGINT NOT NULL REFERENCES users(id),
+    status TEXT NOT NULL DEFAULT 'pending',
+    strategy_sha256 TEXT NOT NULL,
+    full_params JSONB NOT NULL,
+    full_job_id BIGINT REFERENCES jobs(id),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    reviewed_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_smoke_reviews_user_status ON smoke_reviews(user_id,status);
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='aguhuice') THEN
+    GRANT SELECT,INSERT,UPDATE,DELETE ON smoke_reviews TO aguhuice;
+  END IF;
+END $$;

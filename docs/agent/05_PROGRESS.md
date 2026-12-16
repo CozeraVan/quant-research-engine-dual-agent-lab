@@ -1,3 +1,15 @@
+2026-12-16 冒烟确认最终完整回归：4073 passed/38 skipped/1 failed，520.57s；唯一失败仍为既有MACD真实数据偏差，非本轮改动，不宣称全量全绿。
+
+2026-12-16 全量前冒烟用户确认已上线：服务端审核单锁定YAML/参数，冒烟结果页展示并可批准同源full或拒绝；pending产物延迟清理。新建页可找回本人completed+pending审核单，拒绝后消失。相关337 passed/14 skipped，浏览器确认/拒绝零JS错误。生产匿名审核401、审核单0，回滚`/tmp/qre-deploy-20261216T035756Z.bak`。未真实全量、未commit/push。
+
+2026-12-16 P0最终完整回归：4060 passed/38 skipped/1 failed，耗时567.91s。锁隔离与Worker清理已销项；唯一失败为既有MACD真实数据离线重算偏差，未改数据/放宽断言，留独立修复。支付继续关闭，未commit/push。
+
+2026-12-16 P0付费内测补充：待支付订单可刷新后恢复二维码并继续支付；订单页支持退款与失败单次恢复，登录状态中文化。浏览器7项全过零JS错误；扩展相关422 passed/14 skipped。生产仅新增payment_code_url列并部署，支付仍关闭，回滚`/tmp/qre-deploy-20261216T023911Z.bak`。日更锁测试隔离与Worker临时库清理已修；未commit/push。
+
+2026-12-16 P0付费内测闭环已部署但支付保持关闭：新增显式开关+白名单、四商品购买入口、二维码、协议留痕、订单状态/关闭、真实退款申请与查询、续费退款保护、迟到回调防复活及失败单次权益恢复。真实浏览器完成非白名单拒绝、单次购买→回测结果和会员开通，375px零JS错误；相关374 passed/14 skipped。生产enabled=false、native_configured=false，无真实订单/资金/全量回测。回滚`/tmp/qre-deploy-20261215T194102Z.bak`，未commit/push，真实收退款仍等商户资料。
+
+2026-12-10 回测引擎10倍性能专项未达标并停止：隔离分支`perf/backtest-10x`，正常回退`ec1ce47`，未部署/未提交。250股全期非profile 38.495s、RSS约800MiB；250股因子读取122.496→4.381s，行情26.984→3.312s，192股原run逐值通过。第五版全期约4分30秒仅约166股，确认TimescaleDB随机I/O仍为主瓶颈，无完整最终倍率；最终相关289 passed。
+
 2026-12-10 注册canonical通用时间外研究已部署：新`factor_campaign.py`、通用评估/策略模板，训练q20/q50/q80阈值随selection锁定；31项测试通过。真实5股通道B四阶段及resume全过，Alpha125低秩仅review_only，小市值负收益rejected；门禁新增训练/测试总收益>0，未全量、未commit/push。
 
 2026-12-09 Alpha191研究驱动进度与安全续跑已部署：新增--resume、request一致性、selection SHA256、manifest+绩效完成判据及阶段日志；27项测试通过，真实5股resume零DB/零重跑，failures=0。证据`.tmp/alpha191-campaign-resume-smoke/`，未commit/push。

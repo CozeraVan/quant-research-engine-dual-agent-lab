@@ -37,6 +37,17 @@
     </div>
   </div>
 
+  <section class="card hidden" id="smoke-review-card" aria-labelledby="smoke-review-title">
+    <h2 id="smoke-review-title">全量前确认</h2>
+    <p>请检查下方收益曲线、买卖点、回测参数和策略原文。确认买卖点符合预期后，再提交相同策略与参数的全量回测。</p>
+    <div class="result-action-buttons">
+      <button class="btn btn-primary" id="btn-smoke-approve" type="button">确认并提交全量</button>
+      <button class="btn btn-ghost" id="btn-smoke-reject" type="button">不符合，返回修改</button>
+      <a class="btn btn-ghost hidden" id="smoke-full-link" href="/saas/new">查看全量任务</a>
+    </div>
+    <div id="smoke-review-status" role="status"></div>
+  </section>
+
   <!-- 取消任务二次确认（复用既有自定义模态，不用原生 confirm） -->
   <div class="modal-mask" id="cancel-modal">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="cancel-modal-title">
@@ -1793,9 +1804,70 @@ async function copyShareLink(){
   btn.textContent = '已选中，请手动复制';
 }
 
+let smokeReviewState = null;
+async function reviewSmoke(action){
+  const status = document.getElementById('smoke-review-status');
+  const approve = document.getElementById('btn-smoke-approve');
+  const reject = document.getElementById('btn-smoke-reject');
+  approve.disabled = true; reject.disabled = true;
+  try {
+    const resp = await apiFetch('/api/saas/jobs/' + JOB_ID + '/smoke-review', {
+      method: 'POST', json: {action}, redirectOn401: false,
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) throw new Error(data.error || ('审核失败（HTTP ' + resp.status + '）'));
+    if (action === 'approve'){
+      status.textContent = '已提交相同策略与参数的全量任务';
+      const link = document.getElementById('smoke-full-link');
+      link.href = '/saas/jobs/' + data.full_job_id;
+      link.classList.remove('hidden');
+      smokeReviewState.status = 'approved';
+      smokeReviewState.full_job_id = data.full_job_id;
+      location.href = link.href;
+    } else {
+      status.textContent = '已拒绝，本次不会创建全量任务';
+      location.href = '/saas/new?strategy=' + encodeURIComponent(smokeReviewState.strategy_id || '');
+    }
+  } catch (e) {
+    status.textContent = e.message || '审核失败';
+    approve.disabled = false; reject.disabled = false;
+  }
+}
+async function initSmokeReview(){
+  const card = document.getElementById('smoke-review-card');
+  if (!card || (!SAAS_BYPASS && !saasToken())) return;
+  try {
+    const resp = await apiFetch('/api/saas/jobs/' + JOB_ID, {redirectOn401: false});
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) return;
+    const job = data.job || {};
+    const review = job.smoke_review;
+    if (job.kind !== 'smoke' || !review){ card.classList.add('hidden'); return; }
+    smokeReviewState = Object.assign({strategy_id: job.strategy_id}, review);
+    card.classList.remove('hidden');
+    const pending = review.status === 'pending';
+    document.getElementById('btn-smoke-approve').disabled = !pending || job.status !== 'completed';
+    document.getElementById('btn-smoke-reject').disabled = !pending;
+    document.getElementById('smoke-review-status').textContent = pending
+      ? (job.status === 'completed' ? '等待你的确认' : '冒烟任务尚未完成')
+      : (review.status === 'approved' ? '已确认并创建全量任务' : '已拒绝，未创建全量任务');
+    const link = document.getElementById('smoke-full-link');
+    if (review.full_job_id){
+      link.href = '/saas/jobs/' + review.full_job_id;
+      link.classList.remove('hidden');
+    }
+  } catch (e) {
+    // 无审核单或游客视图不显示确认卡；真实接口错误不影响结果阅读。
+    card.classList.add('hidden');
+  }
+}
+
 if (new URLSearchParams(location.search).get('guest') === '1'){
   document.getElementById('guest-note').classList.remove('hidden');
 }
+document.getElementById('btn-smoke-approve').onclick = () => reviewSmoke('approve');
+document.getElementById('btn-smoke-reject').onclick = () => reviewSmoke('reject');
+initSmokeReview();
 poll();
 </script>
 {% endblock %}

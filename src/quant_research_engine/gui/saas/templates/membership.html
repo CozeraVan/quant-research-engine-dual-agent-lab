@@ -3,7 +3,7 @@
 {% block description %}A股回测台会员中心：查看会员档位、当前权益、回测额度与订单记录。{% endblock %}
 {% block body %}
 <div class="wrap">
-  <div class="page-head"><h1>会员中心</h1><p>查看当前账号权益、会员档位与订单记录。支付渠道尚未开放。</p></div>
+  <div class="page-head"><h1>会员中心</h1><p>查看当前账号权益、会员档位、订单与付费内测资格。</p></div>
   <section class="card" id="membership-current">
     <h2>当前权益</h2>
     <div class="metric-strip">
@@ -16,11 +16,12 @@
   </section>
   <section class="card">
     <h2>会员档位</h2>
-    <table class="tbl" id="membership-plans"><thead><tr><th>档位</th><th>月费</th><th>股票范围</th><th>时间</th><th>因子字段</th><th>全量额度</th><th>状态</th></tr></thead><tbody>
-      <tr><td>初级会员</td><td>29.9元</td><td>全市场</td><td>全期</td><td>5</td><td>每支付周期3次</td><td rowspan="3">尚未开放购买</td></tr>
-      <tr><td>高级会员</td><td>69.9元</td><td>全市场</td><td>全期</td><td>8</td><td>每支付周期10次</td></tr>
-      <tr><td>钻石会员</td><td>199元</td><td>全市场</td><td>全期</td><td>20</td><td>每支付周期30次</td></tr>
+    <table class="tbl" id="membership-plans"><thead><tr><th>档位</th><th>月费</th><th>股票范围</th><th>时间</th><th>因子字段</th><th>全量额度</th><th>操作</th></tr></thead><tbody>
+      <tr><td>初级会员</td><td>29.9元</td><td>全市场</td><td>全期</td><td>5</td><td>每支付周期3次</td><td><button class="btn btn-primary purchase-button" data-sku="starter" disabled>开通初级</button></td></tr>
+      <tr><td>高级会员</td><td>69.9元</td><td>全市场</td><td>全期</td><td>8</td><td>每支付周期10次</td><td><button class="btn btn-primary purchase-button" data-sku="advanced" disabled>开通高级</button></td></tr>
+      <tr><td>钻石会员</td><td>199元</td><td>全市场</td><td>全期</td><td>20</td><td>每支付周期30次</td><td><button class="btn btn-primary purchase-button" data-sku="diamond" disabled>开通钻石</button></td></tr>
     </tbody></table>
+    <div id="purchase-availability" role="status">尚未开放购买</div>
   </section>
   <section class="card">
     <h2>单次全期全量回测</h2>
@@ -30,10 +31,11 @@
       <div class="metric-card"><div class="m-label">可用次数</div><div class="m-value">每单1次</div></div>
       <div class="metric-card"><div class="m-label">SU评估</div><div class="m-value">不参与</div></div>
     </div>
+    <button class="btn btn-primary purchase-button" data-sku="single_full" disabled>购买单次回测</button>
   </section>
   <section class="card">
     <h2>功能上线通知</h2>
-    <p>支付尚未开放。登录账号可登记会员上线通知，不产生订单或扣费。</p>
+    <p>未获付费内测资格时，可登记会员上线通知，不产生订单或扣费。</p>
     <button class="btn btn-primary" id="btn-member-notify" type="button">会员上线时通知我</button>
     <span id="member-notify-status" role="status"></span>
   </section>
@@ -42,6 +44,33 @@
     <div id="membership-orders"><div class="chart-empty">加载中…</div></div>
   </section>
 </div>
+<dialog id="purchase-dialog" aria-labelledby="purchase-title">
+  <form method="dialog" class="card" id="purchase-form">
+    <h2 id="purchase-title">确认购买</h2>
+    <div class="metric-strip">
+      <div class="metric-card"><div class="m-label">商品</div><div class="m-value" id="payment-order-name">—</div></div>
+      <div class="metric-card"><div class="m-label">金额</div><div class="m-value" id="payment-amount">—</div></div>
+    </div>
+    <div id="payment-pending" hidden>
+      <img id="payment-qr" alt="微信支付二维码" width="280" height="280" hidden>
+      <div id="payment-status" role="status">等待创建订单</div>
+      <div id="payment-countdown" role="timer"></div>
+      <button class="btn btn-primary" id="btn-simulate-pay" type="button" hidden>模拟支付（仅内测）</button>
+    </div>
+    <details id="payment-agreement">
+      <summary>服务协议与退款规则</summary>
+      <p>本服务提供量化历史研究工具，不构成投资建议，历史回测不代表未来收益。会员按订单期限生效，单次权益核销后视为已使用。</p>
+      <p>未履约订单可申请退款；已核销单次权益不支持退款。渠道故障、重复履约或金额异常应立即停止支付并进入人工复核。</p>
+    </details>
+    <label for="accept-terms"><input id="accept-terms" type="checkbox"> 我已阅读并同意服务协议与退款规则</label>
+    <div class="result-action-buttons">
+      <button class="btn btn-primary" id="btn-create-order" type="button">创建订单</button>
+      <button class="btn btn-ghost" id="btn-close-order" type="button" hidden>关闭订单</button>
+      <button class="btn btn-ghost" id="btn-cancel-purchase" type="button">返回</button>
+      <a class="btn btn-primary" id="btn-start-backtest" href="/saas/new" hidden>开始回测</a>
+    </div>
+  </form>
+</dialog>
 {% endblock %}
 {% block scripts %}
 <script>
@@ -59,7 +88,15 @@ async function loadMembershipCenter(){
     membershipText('member-remaining',q.unlimited?'不限':String(q.remaining??0)+' 次');
     membershipText('member-single-run',String(single.remaining||0)+' 次');
     membershipText('member-expire',membershipDate(m.member_expire_at));
-  } catch(e){membershipText('member-tier',e.message||'加载失败');}
+  } catch(e){membershipText('member-tier',membershipError(e));}
+}
+function membershipError(e){return e.message==='unauthorized'?'请先登录':(e.message||'加载失败');}
+function orderActions(order){
+  let actions='';
+  if(order.status==='pending') actions+='<button class="btn btn-ghost" data-order-action="resume" data-order-id="'+escH(order.id)+'">继续支付</button>';
+  if(order.status==='fulfilled') actions+='<button class="btn btn-ghost" data-order-action="refund" data-order-id="'+escH(order.id)+'" data-channel="'+escH(order.channel)+'">申请退款</button>';
+  if(order.can_restore_single) actions+='<button class="btn btn-primary" data-order-action="restore" data-order-id="'+escH(order.id)+'">恢复回测权益</button>';
+  return actions;
 }
 async function loadMembershipOrders(){
   const box=document.getElementById('membership-orders');
@@ -69,10 +106,162 @@ async function loadMembershipOrders(){
     if(!r.ok||!d.ok) throw new Error('登录后可查看订单记录');
     const items=d.orders||[];
     if(!items.length){box.innerHTML='<div class="chart-empty">暂无订单记录</div>';return;}
-    const labels={pending:'待支付',fulfilled:'已生效',refunded:'已退款',expired:'已过期',closed:'已关闭'};
-    box.innerHTML='<table class="tbl"><thead><tr><th>订单</th><th>档位</th><th>金额</th><th>状态</th><th>创建时间</th></tr></thead><tbody>'
-      +items.map(o=>'<tr><td>'+escH(o.id)+'</td><td>'+escH(o.sku)+'</td><td>'+(Number(o.price_cents)/100).toFixed(2)+' 元</td><td>'+escH(labels[o.status]||o.status)+'</td><td>'+escH(String(o.created_at).replace('T',' ').slice(0,19))+'</td></tr>').join('')+'</tbody></table>';
-  } catch(e){box.innerHTML='<div class="chart-empty">'+escH(e.message||'订单加载失败')+'</div>';}
+    const labels={pending:'待支付',paid:'已支付',fulfilled:'已生效',refunded:'已退款',expired:'已过期',closed:'已关闭'};
+    box.innerHTML='<table class="tbl"><thead><tr><th>订单</th><th>档位</th><th>金额</th><th>状态</th><th>创建时间</th><th>操作</th></tr></thead><tbody>'
+      +items.map(o=>'<tr><td>'+escH(o.id)+'</td><td>'+escH(o.sku)+'</td><td>'+(Number(o.price_cents)/100).toFixed(2)+' 元</td><td>'+escH(labels[o.status]||o.status)+'</td><td>'+escH(String(o.created_at).replace('T',' ').slice(0,19))+'</td><td>'+orderActions(o)+'</td></tr>').join('')+'</tbody></table>';
+    box.querySelectorAll('[data-order-action]').forEach(button=>button.addEventListener('click',()=>{
+      if(button.dataset.orderAction==='resume') resumePendingOrder(button.dataset.orderId);
+      else runOrderAction(button);
+    }));
+  } catch(e){box.innerHTML='<div class="chart-empty">'+escH(membershipError(e))+'</div>';}
+}
+const purchaseDialog=document.getElementById('purchase-dialog');
+const createOrderButton=document.getElementById('btn-create-order');
+const acceptTerms=document.getElementById('accept-terms');
+let selectedProduct=null,activeOrder=null,paymentTimer=null;
+function setPaymentStatus(value){membershipText('payment-status',value);}
+function completePaymentOrder(){
+  stopPaymentPolling();setPaymentStatus('支付成功，权益已生效');
+  document.getElementById('btn-start-backtest').hidden=false;
+  document.getElementById('btn-close-order').hidden=true;
+  document.getElementById('btn-simulate-pay').hidden=true;
+  loadMembershipCenter();loadMembershipOrders();
+}
+function stopPaymentPolling(){if(paymentTimer){clearTimeout(paymentTimer);paymentTimer=null;}}
+function updatePurchaseButtons(){
+  createOrderButton.disabled=!selectedProduct||!selectedProduct.can_purchase||!acceptTerms.checked||!!activeOrder;
+}
+async function pollPaymentOrder(){
+  stopPaymentPolling();
+  if(!activeOrder||activeOrder.status!=='pending') return;
+  try {
+    const native=activeOrder.channel==='native';
+    const url='/api/saas/membership/orders/'+encodeURIComponent(activeOrder.id)+(native?'/query-payment':'');
+    const r=await apiFetch(url,{method:native?'POST':'GET',redirectOn401:false});
+    const d=await r.json();
+    if(!r.ok||!d.ok) throw new Error(d.error||'支付状态查询失败');
+    activeOrder={...activeOrder,...d.order};
+    const expires=Date.parse(activeOrder.expires_at||'');
+    const seconds=Number.isFinite(expires)?Math.max(0,Math.floor((expires-Date.now())/1000)):0;
+    membershipText('payment-countdown','支付剩余 '+Math.floor(seconds/60)+' 分 '+String(seconds%60).padStart(2,'0')+' 秒');
+    if(activeOrder.status==='fulfilled'){completePaymentOrder();return;}
+    if(activeOrder.status!=='pending'){
+      setPaymentStatus('订单已'+({expired:'过期',closed:'关闭',refunded:'退款'}[activeOrder.status]||'更新'));
+      document.getElementById('btn-close-order').hidden=true;return;
+    }
+    paymentTimer=setTimeout(pollPaymentOrder,3000);
+  } catch(e){setPaymentStatus(e.message||'状态查询失败');paymentTimer=setTimeout(pollPaymentOrder,5000);}
+}
+async function createPaymentOrder(){
+  if(!selectedProduct||!acceptTerms.checked) return;
+  createOrderButton.disabled=true;
+  try {
+    const r=await apiFetch('/api/saas/membership/orders',{method:'POST',json:{sku:selectedProduct.sku,accepted_terms:true},redirectOn401:false});
+    const d=await r.json();
+    if(!r.ok||!d.ok) throw new Error(d.error||'订单创建失败');
+    activeOrder={...d.order,channel:d.channel};
+    document.getElementById('payment-pending').hidden=false;
+    document.getElementById('payment-agreement').hidden=true;
+    acceptTerms.parentElement.hidden=true;
+    document.getElementById('btn-close-order').hidden=false;
+    const qr=document.getElementById('payment-qr');
+    qr.hidden=!d.qr_code_data_uri;
+    if(d.qr_code_data_uri) qr.src=d.qr_code_data_uri;
+    document.getElementById('btn-simulate-pay').hidden=d.channel!=='simulator';
+    setPaymentStatus(d.channel==='native'?'请使用微信扫码支付':'内测模拟订单已创建');
+    loadMembershipOrders();pollPaymentOrder();
+  } catch(e){setPaymentStatus(e.message||'订单创建失败');activeOrder=null;updatePurchaseButtons();}
+}
+document.querySelectorAll('.purchase-button').forEach(button=>button.addEventListener('click',async()=>{
+  stopPaymentPolling();activeOrder=null;
+  try {
+    const r=await apiFetch('/api/saas/membership/products',{redirectOn401:false});
+    const d=await r.json();
+    selectedProduct=(d.products||[]).find(p=>p.sku===button.dataset.sku)||null;
+    if(!selectedProduct||!selectedProduct.can_purchase) throw new Error('当前账号不在付费内测范围');
+    membershipText('payment-order-name',selectedProduct.name);
+    membershipText('payment-amount',(Number(selectedProduct.price_cents)/100).toFixed(2)+' 元');
+    document.getElementById('payment-pending').hidden=false;
+    document.getElementById('payment-qr').hidden=true;
+    document.getElementById('btn-start-backtest').hidden=true;
+    document.getElementById('btn-close-order').hidden=true;
+    document.getElementById('btn-simulate-pay').hidden=true;
+    document.getElementById('payment-agreement').hidden=false;
+    acceptTerms.parentElement.hidden=false;acceptTerms.checked=false;
+    membershipText('payment-countdown','');setPaymentStatus('请确认协议后创建订单');
+    purchaseDialog.showModal();updatePurchaseButtons();
+  } catch(e){membershipText('purchase-availability',e.message||'无法购买');}
+}));
+acceptTerms.addEventListener('change',updatePurchaseButtons);
+createOrderButton.addEventListener('click',createPaymentOrder);
+document.getElementById('btn-cancel-purchase').addEventListener('click',()=>{stopPaymentPolling();purchaseDialog.close();});
+document.getElementById('btn-close-order').addEventListener('click',async()=>{
+  if(!activeOrder) return;
+  try {
+    const r=await apiFetch('/api/saas/membership/orders/'+encodeURIComponent(activeOrder.id)+'/close',{method:'POST',redirectOn401:false});
+    const d=await r.json();if(!r.ok||!d.ok) throw new Error(d.error||'关闭失败');
+    activeOrder=d.order;stopPaymentPolling();setPaymentStatus('订单已关闭');
+    document.getElementById('btn-close-order').hidden=true;loadMembershipOrders();
+  } catch(e){setPaymentStatus(e.message||'关闭失败');}
+});
+document.getElementById('btn-simulate-pay').addEventListener('click',async()=>{
+  if(!activeOrder) return;
+  try {
+    const r=await apiFetch('/api/saas/membership/orders/'+encodeURIComponent(activeOrder.id)+'/simulate-pay',{method:'POST',redirectOn401:false});
+    const d=await r.json();if(!r.ok||!d.ok) throw new Error(d.error||'模拟支付失败');
+    activeOrder={...activeOrder,...d.order};
+    if(activeOrder.status==='fulfilled') completePaymentOrder(); else pollPaymentOrder();
+  } catch(e){setPaymentStatus(e.message||'模拟支付失败');}
+});
+async function resumePendingOrder(orderId){
+  stopPaymentPolling();
+  try {
+    const r=await apiFetch('/api/saas/membership/orders/'+encodeURIComponent(orderId),{redirectOn401:false});
+    const d=await r.json();if(!r.ok||!d.ok) throw new Error(d.error||'订单读取失败');
+    if(d.order.status!=='pending') throw new Error('订单当前不可继续支付');
+    activeOrder=d.order;selectedProduct={sku:activeOrder.sku,name:activeOrder.sku,price_cents:activeOrder.price_cents,can_purchase:true};
+    membershipText('payment-order-name',activeOrder.sku);
+    membershipText('payment-amount',(Number(activeOrder.price_cents)/100).toFixed(2)+' 元');
+    document.getElementById('payment-pending').hidden=false;
+    document.getElementById('payment-agreement').hidden=true;
+    acceptTerms.parentElement.hidden=true;createOrderButton.disabled=true;
+    document.getElementById('btn-start-backtest').hidden=true;
+    document.getElementById('btn-close-order').hidden=false;
+    document.getElementById('btn-simulate-pay').hidden=activeOrder.channel!=='simulator';
+    const qr=document.getElementById('payment-qr');qr.hidden=!d.qr_code_data_uri;
+    if(d.qr_code_data_uri) qr.src=d.qr_code_data_uri;
+    setPaymentStatus(activeOrder.channel==='native'?'请使用微信扫码支付':'可继续内测模拟支付');
+    purchaseDialog.showModal();pollPaymentOrder();
+  } catch(e){membershipText('purchase-availability',membershipError(e));}
+}
+async function runOrderAction(button){
+  const orderId=button.dataset.orderId,action=button.dataset.orderAction;
+  if(action==='refund'&&!window.confirm('确认申请全额退款？退款成功后相应权益将撤销。')) return;
+  button.disabled=true;
+  try {
+    const suffix=action==='restore'?'/restore-single-run':(button.dataset.channel==='native'?'/refund':'/simulate-refund');
+    const r=await apiFetch('/api/saas/membership/orders/'+encodeURIComponent(orderId)+suffix,{method:'POST',redirectOn401:false});
+    const d=await r.json();if(!r.ok||!d.ok) throw new Error(d.error||'订单操作失败');
+    let result=d;
+    if(action==='refund'&&button.dataset.channel==='native'){
+      const queried=await apiFetch('/api/saas/membership/orders/'+encodeURIComponent(orderId)+'/refund/query',{method:'POST',redirectOn401:false});
+      result=await queried.json();if(!queried.ok||!result.ok) throw new Error(result.error||'退款查询失败');
+    }
+    membershipText('purchase-availability',action==='restore'?'单次回测权益已恢复':(result.refund&&result.refund.status!=='SUCCESS'?'退款处理中':'退款已完成'));
+    loadMembershipCenter();loadMembershipOrders();
+  } catch(e){membershipText('purchase-availability',membershipError(e));button.disabled=false;}
+}
+async function loadPurchaseAvailability(){
+  try {
+    const r=await apiFetch('/api/saas/membership/products',{redirectOn401:false});
+    const d=await r.json();if(!r.ok||!d.ok) throw new Error('购买资格加载失败');
+    const allowed=!!(d.payment&&d.payment.can_purchase);
+    document.querySelectorAll('.purchase-button').forEach(button=>{
+      const product=(d.products||[]).find(p=>p.sku===button.dataset.sku);
+      button.disabled=!(allowed&&product&&product.can_purchase);
+    });
+    membershipText('purchase-availability',allowed?'当前账号已获付费内测资格':'尚未开放购买或当前账号不在内测范围');
+  } catch(e){membershipText('purchase-availability',e.message||'购买资格加载失败');}
 }
 document.getElementById('btn-member-notify').addEventListener('click', async () => {
   const button=document.getElementById('btn-member-notify'),status=document.getElementById('member-notify-status');
@@ -86,7 +275,6 @@ document.getElementById('btn-member-notify').addEventListener('click', async () 
     button.textContent='已登记';
   } catch(e){status.textContent=e.message==='unauthorized'?'请先登录':e.message;button.disabled=false;}
 });
-loadMembershipCenter();
-loadMembershipOrders();
+loadMembershipCenter();loadMembershipOrders();loadPurchaseAvailability();
 </script>
 {% endblock %}

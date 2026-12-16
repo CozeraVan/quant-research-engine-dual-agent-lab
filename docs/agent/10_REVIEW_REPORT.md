@@ -1,5 +1,28 @@
 # Review Report
 
+## 2026-12-16 全量前冒烟用户确认自审
+
+- Review Status：PASS（模拟链路和生产只读验证），无Required Fixes。用户目标已覆盖：真实冒烟结果可见、买卖点确认后才full、拒绝不浪费全量资源。
+- 非纯前端：审核单绑定用户/最终YAML SHA/完整参数；批准走原创建闸，不能改策略绕过，重复批准不重复建单。配额失败不清理、不丢失审核机会。
+- 清理曾误用另一DB连接看不到事务内completed，已改当前连接并有RED→GREEN；普通smoke立即清理不变。模板脚本测试边界受初始化语句影响已修，相关337 passed/14 skipped。
+- 浏览器确认与拒绝均通过，零JS错误；截图肉眼复核并将“上方曲线”纠正为“下方”。生产只读200/匿名401/审核单0，未跑真实全市场。
+- 最终完整回归4073 passed/38 skipped/1 failed；唯一失败仍是既有MACD数据偏差。未commit/push；回滚`/tmp/qre-deploy-20261216T035756Z.bak`，最终待确认入口增量回滚`/tmp/qre-deploy-20261216T040236Z.bak`。
+
+## 2026-12-16 P0 付费内测购买与回测闭环自审
+
+- Review Status：PASS（模拟内测与支付关闭部署），无Required Fixes；真实支付上线仍未验收，不得宣称已可真实收费。
+- 默认关闭+白名单覆盖直接API绕过；商品金额、协议版本、订单归属和退款金额由服务端决定。二维码本地生成，不把code_url交给第三方。
+- 浏览器实际发现并修复购买按钮未按白名单启用、模拟成功不进入完成态；最终单次购买→核销→Worker结果→页面和会员开通全通过，零JS错误、375px无横溢。
+- 自审补强续费退款保留其他有效会员、退款失败同号重试、迟到支付回调不复活；单次恢复仅失败/取消/过期且绑定原Job。
+- 相关422 passed/14 skipped；最终完整回归4060 passed/38 skipped/1 failed。管线锁与Worker清理失败已消除；唯一剩余为既有MACD真实数据偏差（max_abs_diff=7.891227），不涉及本轮支付/会员改动，不宣称全量全绿。
+- ECS已部署且enabled=false/native_configured=false，未发生真实订单或资金；回滚`/tmp/qre-deploy-20261215T194102Z.bak`。未commit/push。
+
+## 2026-12-10 回测引擎10倍性能专项自审
+
+- Review Status：NOT ACCEPTED（性能目标未达成，禁止提交/部署）。最终相关289 passed，但测试绿不等于性能验收。
+- 保留证据：250股数据读取与完整块提速、192股订单/交易/净值逐值一致、流式去重落盘。失败尝试write_row、32连接池、排序游标、按年增量均回退或移除；64任务超时已修15 worker。
+- Required Fix：全期TimescaleDB随机I/O仍使全市场耗时不可接受，第五版约4分30秒仅约166股，没有完整最终倍率。GPU不解决磁盘瓶颈。未部署、未commit/push，回退`ec1ce47`。
+
 ## 2026-12-10 注册canonical通用时间外研究自审
 
 - Review Status：PASS，无Required Fixes。Alpha191旧测试与产物格式保持，canonical必须注册；通用实现只读装配和评估，指标仍由上游提供。

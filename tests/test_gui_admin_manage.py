@@ -70,6 +70,8 @@ def test_find_strategy_file(strategy_env):
 def jobs_env(monkeypatch, tmp_path):
     monkeypatch.setattr("quant_research_engine.gui.daily_jobs.DAILY_JOBS_DIR", tmp_path / "daily-jobs")
     monkeypatch.setattr("quant_research_engine.gui.daily_jobs._active_jobs", {})
+    # 测试真实锁语义但使用独立锁文件，不与在跑的生产 worker 争用全局锁。
+    monkeypatch.setenv("QRE_SCHEDULING_LOCK_PATH", str(tmp_path / "refresh-test.lock"))
 
 
 def test_script_job_shares_pipeline_lock(jobs_env):

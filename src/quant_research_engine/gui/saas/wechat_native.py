@@ -97,6 +97,19 @@ class NativeClient:
     def query_order(self, order_id: str) -> dict[str, Any]:
         return self._call("GET", f"/v3/pay/transactions/out-trade-no/{order_id}?mchid={self.config.mchid}")
 
+    def create_refund(self, *, order_id: str, refund_id: str, amount: int, total: int) -> dict[str, Any]:
+        payload = {
+            "out_trade_no": order_id, "out_refund_no": refund_id,
+            "amount": {"refund": amount, "total": total, "currency": "CNY"},
+        }
+        refund_notify_url = os.environ.get("QRE_WECHAT_REFUND_NOTIFY_URL", "")
+        if refund_notify_url:
+            payload["notify_url"] = refund_notify_url
+        return self._call("POST", "/v3/refund/domestic/refunds", payload)
+
+    def query_refund(self, refund_id: str) -> dict[str, Any]:
+        return self._call("GET", f"/v3/refund/domestic/refunds/{refund_id}")
+
     def verify_callback(self, body: bytes, headers: dict[str, str]) -> dict[str, Any]:
         """验证时间戳、平台签名并解密 resource；业务字段由路由负责。"""
         try:

@@ -1,3 +1,9 @@
+### 2026-12-16: 用户全量任务必须经冒烟结果确认（QRE-SMOKE-USER-CONFIRMATION）
+
+- Decision: 用户显式review的smoke建立服务端审核单，锁定最终YAML SHA和完整params；结果页pending可批准同源full或拒绝。仅内部非审核smoke继续沿用终态即清理。
+- Rationale: 纯前端确认可换策略/刷新丢失，且冒烟即删产物无法审核；服务端绑定既避免资源浪费又保留权限/配额/幂等。
+- Verification: 相关337 passed/14 skipped，真实浏览器确认/拒绝零JS错误；生产只读与匿名拒绝通过，未跑真实全量。详见CR同名文档。
+
 ### 2026-12-09: EMA250采用版本列并存，不热替换历史口径（QRE-EMA250-HFQ-V2-COEXIST）
 
 - Decision: 新增`ema_250_hfq_v2`独立因子、canonical与日更配置；旧`ema_250`及公网游戏默认永久保留用于历史复现。游戏只在显式`QRE_GAME_EMA250_CANONICAL`环境灰度下切换。

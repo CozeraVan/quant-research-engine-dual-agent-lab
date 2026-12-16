@@ -1,5 +1,34 @@
 # Task Handoff
 
+## 2026-12-16 全量前冒烟用户确认（已部署，待人工验收）
+
+- 用户显式`review_required=true`的登录smoke创建`smoke_reviews`，锁定最终YAML哈希、完整参数和原始输入；内部批跑/游客/full路径不变。
+- 冒烟完成跳现有结果页，展示真实指标、收益曲线/交易点、参数与策略原文；pending可确认或拒绝。批准复用`/api/jobs`全部权限/配额，从审核单同源创建full；拒绝不建单，重复批准返回同full。
+- 审核pending的completed冒烟保留云端产物，决定后清理；结果摘要/审核单保留。当前事务连接复用已覆盖，避免误删。
+- 10项审核测试+相关337 passed/14 skipped；真实浏览器完成结果可见→确认同参full及拒绝不建单，零JS错误。证据`.tmp/smoke-review-browser/`与`deploy/saas/public-beta-audit/smoke_review_browser_audit.py`。
+- 已部署ECS，公开只读200、匿名审核401、生产审核单0；回滚`/tmp/qre-deploy-20261216T035756Z.bak`。未跑真实全市场、未commit/push。
+
+## 2026-12-16 P0 付费内测续（已部署，支付关闭）
+
+- 持久化待支付`payment_code_url`并支持刷新恢复；订单历史可继续支付、退款、恢复失败单次权益。续费/真实渠道规则不变。
+- 浏览器7项通过：白名单拒绝、单次购买与结果、会员生效、刷新续付、页面退款、移动端，零JS错误。扩展相关422 passed/14 skipped。
+- 生产新增payment_code_url列，回滚`/tmp/qre-deploy-20261216T023911Z.bak`；enabled/native仍false。未commit/push。
+
+## 2026-12-16 P0 付费内测购买与回测闭环（已部署，支付关闭）
+
+- 合同`change_requests/CR-2026-12-16_paid_beta_purchase_flow.md`。已上线默认关闭的支付灰度、用户ID白名单、套餐/单次购买弹窗、本地SVG二维码、协议版本留痕、订单轮询/关闭与去回测。
+- Native真实退款申请/查询、同退款号安全重试、渠道SUCCESS才撤销权益；续费订单退款会保留其他有效会员，迟到支付回调不会恢复已退款订单。失败/取消/过期的单次任务可幂等恢复原权益。
+- 真实浏览器隔离库通过：非白名单拒绝、单次购买→核销→Worker回传→结果页、会员生效、375px；零JS错误。证据`.tmp/paid-beta-browser/evidence.json`与截图，测试脚本`deploy/saas/public-beta-audit/paid_beta_browser_audit.py`。
+- 相关回归374 passed/14 skipped；线上会员/新建/经典页200，商品API明确enabled=false、native_configured=false。未创建真实订单、未配置商户、未发生资金、未跑全量回测。
+- ECS回滚`/tmp/qre-deploy-20261215T194102Z.bak`；qrcode 8.2已安装，新Schema仅新增terms字段和refunds表。下一步只按54号手册做商户就绪后的真实收退款验收；不commit/push。
+
+## 2026-12-10 回测引擎10倍性能专项（未达标，停止实验）
+
+- 基线`ec1ce47`，实验分支`perf/backtest-10x`；未部署ECS、未替换生产worker、未commit/push。
+- 已完成数据装载/事件循环/IC/净值/Excel等分阶段优化；250股全期非profile backtest 38.495s、RSS约800MiB，数据读取在同8核内显著提速。
+- 原run适用的192股：103,873订单、51,928交易、784,141净值行逐值一致；ST元数据差异与3只历史数据修订已明确排除，不冒充全量对账。
+- 第五版约4分30秒仅完成约166股，明确无法达到10倍，已停止。最终相关289 passed；无完整最终倍率，禁止部署/提交。后续需单独解决TimescaleDB随机I/O架构问题，详见52号专项。
+
 ## 2026-12-10 注册canonical通用时间外研究（已部署，待验收）
 
 - 新`factor_campaign.py`统一入口，接受Alpha191短名或注册canonical；通用评估复用EvaluationEngine，策略模板新增`build_factor_rank_strategy`，旧Alpha191接口、固定池、selection哈希和resume保持不变。

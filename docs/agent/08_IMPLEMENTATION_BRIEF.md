@@ -1,5 +1,38 @@
 # Implementation Brief
 
+## 2026-12-16 全量前冒烟用户确认
+
+> 合同：`change_requests/CR-2026-12-16_smoke_user_confirmation.md`。选择服务端审核单，不做纯前端确认，不 commit/push。
+
+1. **审核单与Schema**：新增`smoke_reviews.py`负责哈希、pending/approve/reject和权限；`cloud_schema.sql`幂等建表。`api_create_job`仅在`review_required=true`的登录smoke创建审核单。测试默认拒绝、直接full不变、游客不变。
+2. **确认与清理**：`POST /api/saas/jobs/<id>/smoke-review`接受`approve/reject`；approve在嵌套请求上下文复用现有`api_create_job`，恢复审核单的YAML/params/输入快照，幂等键绑定smoke；重复批准返回同full。结果接收/上传完成仅在非审核smoke立即清理，审核决定后再清文件。
+3. **页面**：冒烟完成后跳现有job结果页；`job.html`对pending显示“确认并全量/拒绝”，读取`smoke_review`状态，批准后跳full任务。`new.html`不再自动创建full，大范围耗时提示仍在最终确认链中。
+4. **验证**：先RED后GREEN，覆盖他人404、重复批准、拒绝、配额失败、参数不可篡改、清理时机。新增隔离浏览器驱动完成确认/拒绝，不跑真实全市场；相关SaaS/Worker/模板回归后部署，支付保持关闭。
+
+## 2026-12-16 P0 付费内测续：订单恢复与测试治理
+
+1. 持久化`payment_code_url`，本人订单详情按需生成二维码；订单列表以`can_restore_single`驱动继续支付/退款/恢复操作。
+2. 浏览器在创建订单后刷新，从订单记录恢复并支付；会员退款通过页面执行。登录失效统一中文提示。
+3. 管线锁测试使用临时锁文件，Worker测试库强制断开清理；不改生产调度。扩展相关422 passed/14 skipped后部署，支付仍关闭。
+
+## 2026-12-16 P0 付费内测购买与回测闭环
+
+> 合同：`change_requests/CR-2026-12-16_paid_beta_purchase_flow.md`。用户已批准夜间自主实施；不 commit/push，不真实扣款。
+
+1. **灰度与订单**：在 `payments.py` 增加 `payment_access(app,uid)` 与统一 403；`QRE_PAYMENT_ENABLED=1` 和 `QRE_PAYMENT_ALLOWED_USER_IDS` 同时满足才允许下单。先在 `tests/test_paid_beta_purchase_flow.py` 验证默认拒绝、白名单接受、他人订单 404，再改路由。9090 读取同一函数，显示开关和内测人数。
+2. **购买 UI**：改 `membership.html`，用现有 `apiFetch` 调 `/api/saas/membership/products`、`POST /orders`、`GET /orders/<id>`；下单响应 `code_url` 经本地二维码依赖生成 PNG data URL，前端轮询并显示倒计时/状态，成功后链接 `/saas/new`。测试 DOM 状态、重复点击、过期和 401。
+3. **真实退款适配**：`wechat_native.py` 增加 `create_refund()`/`query_refund()`，金额与商户由服务端订单决定；新增 `refunds` 表和退款路由，只有渠道成功才撤销权益。模拟退款沿用原接口，不冒充真实验收。
+4. **单次权益恢复**：只有已核销且原 Job 为 failed/canceled/expired 才允许原子恢复，同事务校验 `consumed_job_id` 与订单归属，重复请求幂等；正常完成不可恢复。
+5. **验收与部署**：先跑聚焦 RED→GREEN，再跑支付/会员/权限/模板/Worker 回归，最后模拟浏览器全链。部署保持支付关闭，无真实商户配置、真实资金、全量回测或 git 提交。
+
+## 2026-12-10 回测引擎10倍性能优化（隔离分支）
+
+1. 正常基线`ec1ce47`与回退流程写入52号专项；实验只在`perf/backtest-10x`，未验收前不部署生产，不以删功能/降样本/缩短区间换速度。
+2. 先profile端到端并保存正常产物，依次优化daily_basic分块查询、研究面板复用、止损稀疏事件、MFE/MAE索引、IC/分位NumPy化和流式Excel。
+3. 每步先对账订单/交易/权益/收益/评估/Excel格式；5股效率过10倍后才启动全市场全期MACD。最终10倍必须按同策略端到端墙上时间验收，局部加速不外推。
+4. 验收严格固定CPU核心/线程、内存配额和并发数，不以扩容或增加并行换取倍率。第三轮全期失败后先profile单个250股全期块，按实测热点修复，不再盲跑全市场。
+5. 已定位TimescaleDB按日期分chunk导致大IN查询重复全超表扫描；显式股票块改逐股复合索引读取，在本机既有8核上限内并行。先完成250股全期逐值对账，再决定是否需要优化组合计算/报告尾段；不以局部27.97倍读取加速替代端到端验收。
+
 ## 2026-12-09 注册canonical因子通用时间外研究
 
 1. 保留Alpha191模板与CLI兼容，新增通用rank策略生成器：逻辑列名+注册canonical生成同一StrategySpec，不计算指标、不新增收益口径。
