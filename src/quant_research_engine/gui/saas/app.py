@@ -66,10 +66,32 @@ AUTH_CODE_TTL_MINUTES = 5
 AUTH_CODE_LENGTH = 6
 SESSION_TTL_DAYS = 30
 DEFAULT_AUTH_SALT = "qre-saas-dev-salt"  # 生产必须经 SAAS_AUTH_SALT 覆盖
-# 限流参数（内存计数：重启清零，内测期可接受；上线如需持久再迁 PG 表）
-RATE_LIMIT_TARGET_SECONDS = 60   # 同 target 60 秒内只能发 1 次
-RATE_LIMIT_IP_MAX = 10           # 同 IP 每小时最多 10 次
+# 短信限流落 PG，跨 gunicorn worker 与重启保持一致。
+RATE_LIMIT_TARGET_SECONDS = 60
+RATE_LIMIT_IP_MAX = 10
 RATE_LIMIT_IP_WINDOW = 3600
+
+
+def _sms_rate_limit(conn: Any, target: str, ip: str) -> bool:
+    """原子占用目标分钟桶和 IP 小时桶；任一桶超限即拒绝。"""
+    target_row = conn.execute(text(
+        "INSERT INTO sms_rate_limits (key, window_start, hits) "
+        "VALUES (:key, date_trunc('minute', now()), 1) "
+        "ON CONFLICT (key) DO UPDATE SET window_start = EXCLUDED.window_start, "
+        "hits = CASE WHEN sms_rate_limits.window_start = EXCLUDED.window_start "
+        "THEN sms_rate_limits.hits + 1 ELSE 1 END, updated_at = now() "
+        "RETURNING hits"
+    ), {"key": f"target:{target}"}).first()
+    ip_row = conn.execute(text(
+        "INSERT INTO sms_rate_limits (key, window_start, hits) "
+        "VALUES (:key, date_trunc('hour', now()), 1) "
+        "ON CONFLICT (key) DO UPDATE SET window_start = EXCLUDED.window_start, "
+        "hits = CASE WHEN sms_rate_limits.window_start = EXCLUDED.window_start "
+        "THEN sms_rate_limits.hits + 1 ELSE 1 END, updated_at = now() "
+        "RETURNING hits"
+    ), {"key": f"ip:{ip}"}).first()
+    return bool(target_row and target_row.hits <= 1 and ip_row
+                and ip_row.hits <= RATE_LIMIT_IP_MAX)
 
 # 中国大陆手机号：11 位、1 开头（第二位 3-9）。去邮箱化后唯一的账号标识。
 _MOBILE_RE = re.compile(r"^1[3-9]\d{9}$")
@@ -216,6 +238,17 @@ def _cfg(app: Flask, key: str, default: str | None = None) -> str | None:
     if value is None:
         value = os.environ.get(key, default)
     return value
+
+
+RESERVED_JOB_PARAM_KEYS = frozenset({
+    "db_url", "codes_auto_fill", "_factor_limits", "saved_pool_id",
+    "definition_hash", "parent_job_id", "run_id",
+})
+
+
+def sanitize_job_params(params: dict[str, Any]) -> dict[str, Any]:
+    """删除只能由服务端/worker 生成的参数，其他业务参数原样保留。"""
+    return {key: value for key, value in params.items() if key not in RESERVED_JOB_PARAM_KEYS}
 
 
 def _load_saas_metadata(app: Flask) -> dict | None:
@@ -1045,11 +1078,13 @@ def classify_job_weight(kind: str, params: dict[str, Any]) -> str:
 
 
 def _client_ip() -> str:
-    # Nginx 反代已传 X-Forwarded-For（16 号文档 C1 配置）
-    fwd = request.headers.get("X-Forwarded-For", "")
-    if fwd:
-        return fwd.split(",")[0].strip()
-    return request.remote_addr or "unknown"
+    # 只信任 nginx 覆盖写入的 X-Real-IP；X-Forwarded-For 最左值可由客户端伪造。
+    real_ip = request.headers.get("X-Real-IP", "").strip()
+    if real_ip:
+        return real_ip
+    # 直连/旧测试兼容；生产 nginx 总会覆盖写入 X-Real-IP，不走到此回退。
+    forwarded = request.headers.get("X-Forwarded-For", "")
+    return forwarded.split(",")[0].strip() if forwarded else request.remote_addr or "unknown"
 
 
 def _guest_key(app: Flask, ip: str) -> str:
@@ -1203,21 +1238,28 @@ def _valid_password(password: str) -> bool:
 
 
 def _consume_sms_code(conn: Any, target: str, code: str, salt: str) -> bool:
-    """校验并消费最新一条未用未过期的短信验证码；错码/无码不消费（可重试）。"""
+    """五次错码作废；消费条件包含 used_at IS NULL，防并发重复使用。"""
     row = conn.execute(
         text(
-            "SELECT id, code_hash FROM sms_codes "
+            "SELECT id, code_hash, failed_attempts FROM sms_codes "
             "WHERE phone = :target AND used_at IS NULL AND expires_at > now() "
-            "ORDER BY id DESC LIMIT 1"
+            "ORDER BY id DESC LIMIT 1 FOR UPDATE"
         ),
         {"target": target},
     ).mappings().first()
     if row is None:
         return False
     if not hmac.compare_digest(row["code_hash"] or "", _code_hash(code, target, salt)):
+        conn.execute(text(
+            "UPDATE sms_codes SET failed_attempts = failed_attempts + 1, "
+            "used_at = CASE WHEN failed_attempts + 1 >= 5 THEN now() ELSE used_at END "
+            "WHERE id = :id AND used_at IS NULL"
+        ), {"id": row["id"]})
         return False
-    conn.execute(text("UPDATE sms_codes SET used_at = now() WHERE id = :id"), {"id": row["id"]})
-    return True
+    consumed = conn.execute(text(
+        "UPDATE sms_codes SET used_at = now() WHERE id = :id AND used_at IS NULL"
+    ), {"id": row["id"]})
+    return consumed.rowcount == 1
 
 
 # 密码防爆破（37 号文档 §2）：同一 target 连续 5 次密码错锁 15 分钟，
@@ -1454,12 +1496,22 @@ def _agent_api_console_view(app, engine) -> dict[str, Any]:
         "tokens_total": 0,
         "tokens_active": 0,
         "result_visibility": _agent.JOB_RESULT_VISIBILITY,
+        "sms_target_per_minute": 1,
+        "sms_ip_per_hour": RATE_LIMIT_IP_MAX,
+        "sms_rate_limit_rows": 0,
+        "sms_rate_limit_hits": 0,
         "tokens": [],
     }
     from sqlalchemy import text
 
     try:
         with engine.connect() as conn:
+            if conn.execute(text("SELECT to_regclass('public.sms_rate_limits')")).scalar():
+                sms_counts = conn.execute(text(
+                    "SELECT count(*) AS rows, coalesce(sum(hits), 0) AS hits FROM sms_rate_limits"
+                )).mappings().one()
+                view["sms_rate_limit_rows"] = int(sms_counts["rows"] or 0)
+                view["sms_rate_limit_hits"] = int(sms_counts["hits"] or 0)
             exists = conn.execute(
                 text("SELECT 1 FROM information_schema.tables WHERE table_name = 'api_tokens'")
             ).first() is not None
@@ -1597,7 +1649,13 @@ def create_saas_app() -> Flask:
     app.jinja_loader = ChoiceLoader([
         app.jinja_loader, FileSystemLoader(str(SAAS_TEMPLATE_DIR.parent.parent)),
     ])
-    app.config["SECRET_KEY"] = os.urandom(24)
+    secret_key = os.environ.get("SAAS_SECRET_KEY")
+    if not secret_key:
+        if os.environ.get("SAAS_REQUIRE_SECRET_KEY") == "1":
+            raise RuntimeError("生产环境必须配置 SAAS_SECRET_KEY")
+        # 仅本地测试允许随机值；生产通过 SAAS_REQUIRE_SECRET_KEY=1 fail-closed。
+        secret_key = os.urandom(24).hex()
+    app.config["SECRET_KEY"] = secret_key
     # P0-9（CR-2026-11-03，压测实测）：worker 一个产物文件一个 multipart part，
     # 全市场回测的 manifest 实测 1,537 part，超过 Flask 3.1 默认 MAX_FORM_PARTS=1000
     # 会被 werkzeug 直接 413，导致 42 分钟的计算一个 blob 都回传不了。
@@ -1625,6 +1683,15 @@ def create_saas_app() -> Flask:
     @app.context_processor
     def _inject_asset_v() -> dict[str, Any]:
         return {"asset_v": app.extensions["asset_v"]}
+
+    @app.get("/healthz")
+    def healthz() -> Any:
+        try:
+            with _get_engine(app).connect() as conn:
+                conn.execute(text("SELECT 1"))
+            return jsonify({"ok": True, "database": "up"})
+        except SQLAlchemyError:
+            return jsonify({"ok": False, "database": "down"}), 503
 
     @app.errorhandler(RuntimeError)
     def _runtime_error(exc: RuntimeError) -> Any:  # SAAS_DB_URL 缺失等配置错误
@@ -3193,14 +3260,21 @@ def create_saas_app() -> Flask:
         if not _is_cn_mobile(target):
             return jsonify({"ok": False, "error": "请输入正确的手机号"}), 400
 
-        now = time.time()
-        rl = app.extensions["rate_limit"]
-        last = rl["target"].get(target, 0.0)
-        if now - last < RATE_LIMIT_TARGET_SECONDS:
-            return jsonify({"ok": False, "error": "发送过于频繁，请稍后再试"}), 429
-        ip = request.remote_addr or "unknown"
-        hits = [t for t in rl["ip"].get(ip, []) if now - t < RATE_LIMIT_IP_WINDOW]
-        if len(hits) >= RATE_LIMIT_IP_MAX:
+        engine = _get_engine(app)
+        if str(_cfg(app, "SAAS_AUTH_CHANNEL", "sms") or "sms") == "stub":
+            now = time.time()
+            rl = app.extensions["rate_limit"]
+            last = rl["target"].get(target, 0.0)
+            ip = _client_ip()
+            hits = [t for t in rl["ip"].get(ip, []) if now - t < RATE_LIMIT_IP_WINDOW]
+            allowed = now - last >= RATE_LIMIT_TARGET_SECONDS and len(hits) < RATE_LIMIT_IP_MAX
+            if allowed:
+                rl["target"][target] = now
+                rl["ip"][ip] = [*hits, now]
+        else:
+            with engine.begin() as conn:
+                allowed = _sms_rate_limit(conn, target, _client_ip())
+        if not allowed:
             return jsonify({"ok": False, "error": "发送过于频繁，请稍后再试"}), 429
 
         code = f"{secrets.randbelow(10 ** AUTH_CODE_LENGTH):0{AUTH_CODE_LENGTH}d}"
@@ -3210,7 +3284,6 @@ def create_saas_app() -> Flask:
         except (RuntimeError, NotImplementedError) as exc:
             return jsonify({"ok": False, "error": str(exc)}), 502
 
-        engine = _get_engine(app)
         with engine.begin() as conn:
             conn.execute(
                 text(
@@ -3224,8 +3297,6 @@ def create_saas_app() -> Flask:
                     "mins": AUTH_CODE_TTL_MINUTES,
                 },
             )
-        rl["target"][target] = now
-        rl["ip"][ip] = [*hits, now]
         # 响应不暴露 target 是否已注册
         resp: dict[str, Any] = {"ok": True, "channel": channel, "expires_in": AUTH_CODE_TTL_MINUTES * 60}
         # staging 友好开关：响应直接带验证码（生产严禁开启，仅供本地预发联调）
@@ -3638,6 +3709,10 @@ def create_saas_app() -> Flask:
         params_raw = data.get("params") or data.get("params_json") or {}
         if not isinstance(params_raw, dict):
             return jsonify({"ok": False, "error": "params 须为对象"}), 400
+        params_raw = sanitize_job_params(params_raw)
+        hard_scope_issue = membership.validate_scope_params(params_raw)
+        if hard_scope_issue:
+            return jsonify({"ok": False, "error": hard_scope_issue}), 400
         kind = str(data.get("kind") or "full")
         if kind not in JOB_KINDS:
             return jsonify({"ok": False, "error": f"kind 须为 {'/'.join(JOB_KINDS)}"}), 400
@@ -3932,7 +4007,7 @@ def create_saas_app() -> Flask:
                 text(
                     "SELECT j.id, j.user_id, j.guest_key, j.params, j.idempotency_key, "
                     "j.kind, j.status, j.created_at, j.strategy_id, j.input_snapshot, "
-                    "s.name AS strategy_name, s.yaml AS strategy_yaml, "
+                    "s.name AS strategy_name, COALESCE(j.input_snapshot->>'yaml', s.yaml) AS strategy_yaml, "
                     "s.nl_text AS strategy_nl_text, s.entry_mode AS strategy_entry_mode, "
                     "s.wizard_state AS strategy_wizard_state, "
                     "r.summary AS result_summary, r.artifacts AS result_artifacts, "
@@ -4094,9 +4169,21 @@ def create_saas_app() -> Flask:
         from quant_research_engine.gui.saas.smoke_review import cleanup_terminal_smoke
         if action == "reject":
             with engine.begin() as conn:
-                mark_review(conn, job_id=job_id, status="rejected")
+                changed = conn.execute(text(
+                    "UPDATE smoke_reviews SET status='rejected',reviewed_at=now() "
+                    "WHERE job_id=:id AND user_id=:uid AND status='pending' RETURNING job_id"
+                ), {"id": job_id, "uid": uid}).first()
+            if changed is None:
+                return jsonify({"ok": False, "error": "该冒烟结果已完成审核"}), 409
             cleanup_terminal_smoke(engine, upload_root, job_id)
             return jsonify({"ok": True, "status": "rejected", "job_id": job_id})
+        with engine.begin() as conn:
+            changed = conn.execute(text(
+                "UPDATE smoke_reviews SET status='approving' "
+                "WHERE job_id=:id AND user_id=:uid AND status='pending' RETURNING job_id"
+            ), {"id": job_id, "uid": uid}).first()
+        if changed is None:
+            return jsonify({"ok": False, "error": "该冒烟结果已完成审核"}), 409
         payload = {
             "yaml": yaml_text, "kind": "full", "params": review["full_params"],
             "name": job["strategy_name"], "idempotency_key": f"smoke-{job_id}-full-v1",
@@ -4109,10 +4196,16 @@ def create_saas_app() -> Flask:
             created = app.make_response(api_create_job())
         created_body = created.get_json(silent=True) or {}
         if created.status_code != 200 or not created_body.get("job_id"):
+            with engine.begin() as conn:
+                conn.execute(text("UPDATE smoke_reviews SET status='pending' "
+                                  "WHERE job_id=:id AND status='approving'"), {"id": job_id})
             return created
         full_id = int(created_body["job_id"])
         with engine.begin() as conn:
-            mark_review(conn, job_id=job_id, status="approved", full_job_id=full_id)
+            conn.execute(text(
+                "UPDATE smoke_reviews SET status='approved',full_job_id=:full_id,reviewed_at=now() "
+                "WHERE job_id=:id AND status='approving'"
+            ), {"full_id": full_id, "id": job_id})
         cleanup_terminal_smoke(engine, upload_root, job_id)
         return jsonify({"ok": True, "status": "approved", "job_id": job_id,
                         "full_job_id": full_id, "deduped": created_body.get("deduped", False)})
@@ -4217,8 +4310,10 @@ def create_saas_app() -> Flask:
                         {"wid": worker_id, "mins": _lease_minutes(app), "id": picked.id},
                     ).mappings().one()
                     strategy = conn.execute(
-                        text("SELECT id, name, nl_text, yaml FROM strategies WHERE id = :sid"),
-                        {"sid": row["strategy_id"]},
+                        text("SELECT s.id, s.name, s.nl_text, "
+                             "COALESCE(j.input_snapshot->>'yaml', s.yaml) AS yaml "
+                             "FROM strategies s JOIN jobs j ON j.strategy_id=s.id WHERE s.id = :sid AND j.id=:jid"),
+                        {"sid": row["strategy_id"], "jid": row["id"]},
                     ).mappings().one()
                     job = _job_view(row)
                     job["strategy"] = _jsonable(dict(strategy))
@@ -4519,7 +4614,7 @@ def create_saas_app() -> Flask:
         metering.ensure_usage_ledger(engine)
         with engine.begin() as conn:
             job = conn.execute(
-                text("SELECT jobs.*, strategies.yaml AS strategy_yaml, "
+                text("SELECT jobs.*, COALESCE(jobs.input_snapshot->>'yaml', strategies.yaml) AS strategy_yaml, "
                      "users.tier, users.member_since FROM jobs "
                      "JOIN strategies ON strategies.id=jobs.strategy_id "
                      "LEFT JOIN users ON users.id=jobs.user_id WHERE jobs.id = :id FOR UPDATE OF jobs"),
@@ -4586,7 +4681,8 @@ def create_saas_app() -> Flask:
                     "result_files": json.dumps(result_files) if result_files is not None else None,
                 },
             )
-            metering.record_shadow_usage(conn, job, summary, job["strategy_yaml"] if "strategy_yaml" in job else "")
+            if job["kind"] == 'full':
+                metering.record_shadow_usage(conn, job, summary, job["strategy_yaml"] if "strategy_yaml" in job else "")
             job_params = job.get("params") or {}
             if (job["kind"] == "stock_pool" and isinstance(job_params, dict)
                     and job_params.get("saved_pool_id") and job["user_id"] is not None):
@@ -4637,7 +4733,15 @@ def create_saas_app() -> Flask:
                 return jsonify({"ok": False, "error": "任务不存在"}), 404
             if job["status"] != "uploading":
                 return jsonify({"ok": False, "error": "任务不在产物上传阶段"}), 409
-            if not job["upload_token"] or request.args.get("upload_token") != job["upload_token"]:
+            lease_expires = job["lease_expires_at"]
+            if lease_expires is not None and lease_expires.tzinfo is None:
+                lease_expires = lease_expires.replace(tzinfo=timezone.utc)
+            if (job["cancel_requested"] or not job["leased_by"]
+                    or lease_expires is None or lease_expires <= datetime.now(timezone.utc)):
+                return jsonify({"ok": False, "error": "任务已取消或上传租约失效"}), 409
+            supplied_token = request.headers.get("X-Upload-Token") or request.args.get("upload_token", "")
+            if (not job["upload_token"] or not supplied_token
+                    or not hmac.compare_digest(str(supplied_token), str(job["upload_token"]))):
                 return jsonify({"ok": False, "error": "upload_token 无效"}), 401
             manifest = {f["name"]: f for f in
                         ((conn.execute(text("SELECT artifacts FROM results WHERE job_id=:id"),
@@ -4659,6 +4763,8 @@ def create_saas_app() -> Flask:
                 if expected and _hashlib.sha256(blob).hexdigest() != expected:
                     return jsonify({"ok": False, "error": f"文件校验失败: {safe}"}), 400
                 dest = job_dir / safe
+                if job_dir.resolve() not in dest.resolve().parents:
+                    return jsonify({"ok": False, "error": f"非法文件路径: {safe}"}), 400
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(blob)
                 uploaded.append(safe)
@@ -4678,7 +4784,7 @@ def create_saas_app() -> Flask:
                 try:
                     p = job["params"] or {}
                     parent_id = int(p.get("parent_job_id"))
-                    code = str(p.get("ts_code"))
+                    code = resolve_ts_code(str(p.get("ts_code")))
                     src = job_dir / "_symbol_details" / f"{code}.json.gz"
                     if src.is_file():
                         dst_dir = upload_root / f"job_{parent_id}" / "_symbol_details"
@@ -4688,7 +4794,7 @@ def create_saas_app() -> Flask:
                     pass
             if job["kind"] == "smoke":
                 from quant_research_engine.gui.saas.smoke_review import cleanup_terminal_smoke
-                cleanup_terminal_smoke(engine, upload_root, job_id)
+                cleanup_terminal_smoke(engine, upload_root, job_id, connection=conn)
         return jsonify({"ok": True, "status": "completed", "uploaded": uploaded})
 
     @app.post("/api/worker/jobs/<int:job_id>/fail")
@@ -4723,8 +4829,11 @@ def create_saas_app() -> Flask:
                 if job["kind"] == "smoke":
                     from quant_research_engine.gui.saas.smoke_review import cleanup_terminal_smoke
                     upload_root = Path(_cfg(app, "SAAS_UPLOAD_DIR", "outputs/saas_uploads") or "outputs/saas_uploads")
-                    cleanup_terminal_smoke(engine, upload_root, job_id)
+                    cleanup_terminal_smoke(engine, upload_root, job_id, connection=conn)
                 return jsonify({"ok": True, "job_id": job_id, "status": "canceled"})
+            if error_class == "result_upload_error" and conn.execute(text(
+                    "SELECT 1 FROM results WHERE job_id=:id"), {"id": job_id}).first():
+                retryable = False  # 已有完整元数据/产物，不得因回传失败整单重算
             if not retryable or job["attempts"] >= job["max_attempts"]:
                 conn.execute(
                     text("UPDATE jobs SET status='failed', error_class=:ec, error_message=:em, "
@@ -4735,7 +4844,7 @@ def create_saas_app() -> Flask:
                 if job["kind"] == "smoke":
                     from quant_research_engine.gui.saas.smoke_review import cleanup_terminal_smoke
                     upload_root = Path(_cfg(app, "SAAS_UPLOAD_DIR", "outputs/saas_uploads") or "outputs/saas_uploads")
-                    cleanup_terminal_smoke(engine, upload_root, job_id)
+                    cleanup_terminal_smoke(engine, upload_root, job_id, connection=conn)
             else:
                 conn.execute(
                     text("UPDATE jobs SET status='queued', error_class=:ec, error_message=:em, "
@@ -4831,7 +4940,7 @@ def create_saas_app() -> Flask:
 
     # 策略信息列（QRE-SAAS-JOB-STRATEGY-CARD）：详情页「策略信息」折叠卡数据源
     _STRATEGY_COLS = (
-        "s.name AS strategy_name, s.yaml AS strategy_yaml, "
+        "s.name AS strategy_name, COALESCE(j.input_snapshot->>'yaml', s.yaml) AS strategy_yaml, "
         "s.entry_mode AS strategy_entry_mode, s.nl_text AS strategy_nl_text, "
         "s.wizard_state AS strategy_wizard_state, s.created_at AS strategy_created_at"
     )
@@ -5139,13 +5248,22 @@ def create_saas_app() -> Flask:
         if row is None:
             return _with_guest_cookie(
                 app, (jsonify({"ok": False, "error": "任务不存在"}), 404), guest_sid)
+        with engine.begin() as conn:
+            current = conn.execute(text("SELECT status FROM jobs WHERE id=:id FOR UPDATE"),
+                                   {"id": job_id}).mappings().first()
+            if current is None or current["status"] in ('queued','leased','running','uploading'):
+                return jsonify({"ok": False, "error": "在途任务不可删除，请先取消并等待终态"}), 409
+            showcased = conn.execute(text(
+                "SELECT 1 FROM showcase WHERE job_id=:id AND is_active"
+            ), {"id": job_id}).first()
+            if showcased:
+                return jsonify({"ok": False, "error": "公开展示任务不可删除"}), 409
+            conn.execute(text("DELETE FROM results WHERE job_id = :id"), {"id": job_id})
+            conn.execute(text("DELETE FROM jobs WHERE id = :id"), {"id": job_id})
         upload_root = Path(_cfg(app, "SAAS_UPLOAD_DIR", "outputs/saas_uploads") or "outputs/saas_uploads")
         job_dir = upload_root / f"job_{job_id}"
         if job_dir.is_dir():
             shutil.rmtree(job_dir)
-        with engine.begin() as conn:
-            conn.execute(text("DELETE FROM results WHERE job_id = :id"), {"id": job_id})
-            conn.execute(text("DELETE FROM jobs WHERE id = :id"), {"id": job_id})
         return _attach_guest_cookie(app, jsonify({"ok": True, "deleted": job_id}), guest_sid)
 
     @app.get("/api/results/<int:job_id>/summary")
@@ -5781,12 +5899,19 @@ def create_saas_app() -> Flask:
         tier = str(data.get("tier") or "").strip()
         if tier not in ("member", "paid", "starter", "advanced", "diamond"):
             return jsonify({"ok": False, "error": "tier 须为 member/paid/starter/advanced/diamond"}), 400
+        try:
+            days = int(data.get("days", 0 if tier == "member" else -1))
+        except (TypeError, ValueError):
+            days = -1
+        if tier != "member" and not 1 <= days <= 3660:
+            return jsonify({"ok": False, "error": "直接调档必须填写 1~3660 天有效期；收款请走人工履约"}), 400
         with engine.begin() as conn:
             row = conn.execute(
-                text("UPDATE users SET tier = :tier, "
+                text("UPDATE users SET tier = :tier,member_expire_at = CASE "
+                     "WHEN :tier='member' THEN now() ELSE now()+make_interval(days=>:days) END, "
                      "member_since = CASE WHEN :tier IN ('starter','advanced','diamond') "
                      "THEN COALESCE(member_since,now()) ELSE member_since END WHERE id = :uid RETURNING id"),
-                {"tier": tier, "uid": user_id},
+                {"tier": tier, "uid": user_id, "days": days},
             ).first()
         if row is None:
             return jsonify({"ok": False, "error": "用户不存在"}), 404
@@ -6239,7 +6364,9 @@ def create_saas_app() -> Flask:
                     "progress_message = NULL, cancel_requested = false, "
                     "error_class = NULL, error_message = NULL, "
                     "started_at = NULL, finished_at = NULL, upload_token = NULL "
-                    "WHERE id = :id AND status IN ('failed','expired','canceled') RETURNING id"
+                    "WHERE id = :id AND status IN ('failed','expired','canceled') "
+                    "AND NOT EXISTS (SELECT 1 FROM membership_entitlements e "
+                    "WHERE e.order_id=jobs.entitlement_order_id AND e.status='active') RETURNING id"
                 ),
                 {"id": job_id},
             ).first()
@@ -6280,9 +6407,9 @@ def create_saas_app() -> Flask:
     # 第四入口外部 AI Agent API（AGENT-API M1）：特性开关默认关，关闭时蓝图内
     # 所有路由 404，生产在用户验收前保持 inert。设计文档见
     # docs/superpowers/specs/2026-11-02-external-agent-api-design.md。
-    from quant_research_engine.gui.saas.agent_api import register_agent_api
-
-    register_agent_api(app)
+    if str(_cfg(app, "QRE_AGENT_API_ENABLED", "0") or "0") == "1":
+        from quant_research_engine.gui.saas.agent_api import register_agent_api
+        register_agent_api(app)
     from quant_research_engine.gui.saas.payments import register_payment_routes
 
     register_payment_routes(app)

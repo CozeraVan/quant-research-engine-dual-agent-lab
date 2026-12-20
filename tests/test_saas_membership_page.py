@@ -52,7 +52,8 @@ def test_guest_copy_matches_one_symbol_five_year_policy():
     root = Path('src/quant_research_engine/gui/saas/templates')
     for name in ('base.html', 'login.html', 'new.html', 'feedback.html', '_membership_benefits.html'):
         text = (root / name).read_text()
-        assert '最多 10 只' not in text and '近 10 年' not in text and '≤10 只' not in text, name
+        assert '回测次数与历史区间不限' not in text, name
+        assert '注册会员可解锁：全部功能' not in text, name
     assert '最多 1 只股票、近 5 年' in (root / 'base.html').read_text()
 
 

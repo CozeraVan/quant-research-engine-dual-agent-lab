@@ -355,7 +355,7 @@ async function load(){
     if (result.generate){ showGenerate(); return; }
     const resp = result.resp, d = result.data;
     if (!resp.ok || !d.ok) throw new Error('加载失败 HTTP ' + resp.status);
-    renderSummary(d.summary, d.trades, d.risk);
+    renderSummary(d.summary, d.trades, d.risk, d);
     renderEquity(d);
     renderWear(d);
     renderRisk(d);
@@ -641,10 +641,13 @@ function renderRiskAdjusted(d){
          '平均主动收益 ÷ 跟踪误差，再乘 √252；衡量相对上证指数的主动收益质量。' + tipBase);
 }
 
-function renderSummary(s, trades, risk){
+function renderSummary(s, trades, risk, data){
   $('#sym-title').innerHTML = (s.name || '') + ' <span class="opt">' + dispCode(s.ts_code) + '</span>';
-  // 与 job 页同口径：夏普属于核心绩效指标，统一放在顶部指标条（FRM 只留风险类指标）
-  const sharpe = (risk && risk.performance && risk.performance.sharpe) ? risk.performance.sharpe.sharpe : null;
+  // 夏普必须来自策略净值，不使用该股票自身买持收益。
+  const bench = (data.benchmarks || {})['000001.SH'];
+  const adjusted = data.equity && bench && typeof QREPerfMetrics !== 'undefined'
+    ? QREPerfMetrics.riskAdjusted({equity:data.equity.values, dates:data.equity.dates, benchmark:bench}) : null;
+  const sharpe = adjusted ? adjusted.sharpe : null;
   // 与 lab 版同款指标卡（含夏普）：策略收益% vs 上证指数收益%，金额作辅助
   $('#sum-strip').innerHTML =
     card('股票', dispCode(s.ts_code) + ' ' + (s.name || ''), 'flat') +

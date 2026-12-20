@@ -50,6 +50,7 @@ def app(saas_db):
     app.config["QRE_PAYMENT_ENABLED"] = "1"
     app.config["QRE_PAYMENT_ALLOWED_USER_IDS"] = "*"
     app.config["QRE_PAYMENT_TERMS_VERSION"] = ""
+    app.config["SAAS_PAYMENT_SIMULATOR"] = True  # 旧订单用例显式模拟；生产仍 fail-closed
     # 控制台/队列旧用例显式使用不限量策略；新会员额度由专项用例覆盖。
     from quant_research_engine.gui.saas.app import _get_engine
     from sqlalchemy import text
@@ -197,13 +198,13 @@ class TestUsers:
         u2 = next(u for u in d["users"] if u["id"] == 2)
         assert u2["job_count"] == 1 and u2["used_today"] == 1 and u2["tier"] == "member"
         # 调 tier
-        r = client.post("/api/saas/console/users/2/tier", json={"tier": "paid"}, headers=headers)
+        r = client.post("/api/saas/console/users/2/tier", json={"tier": "paid", "days": 30}, headers=headers)
         assert r.get_json()["tier"] == "paid"
         u2 = next(u for u in client.get("/api/saas/console/users", headers=headers).get_json()["users"] if u["id"] == 2)
         assert u2["tier"] == "paid"
         # 非法 tier / 不存在用户
         assert client.post("/api/saas/console/users/2/tier", json={"tier": "guest"}, headers=headers).status_code == 400
-        assert client.post("/api/saas/console/users/999/tier", json={"tier": "paid"}, headers=headers).status_code == 404
+        assert client.post("/api/saas/console/users/999/tier", json={"tier": "paid", "days": 30}, headers=headers).status_code == 404
 
     def test_disable_and_enable(self, client, app):
         headers, admin_uid = _admin_headers(app)
@@ -536,6 +537,7 @@ def test_simulated_membership_payment_is_idempotent_and_scoped(client, app):
     order_id = created.get_json()['order']['id']
     assert created.get_json()['order']['price_cents'] == 2990
     assert client.get(f'/api/saas/membership/orders/{order_id}', headers={'X-User-Id': str(other)}).status_code == 404
+    app.config['SAAS_PAYMENT_SIMULATOR'] = False
     assert client.post(f'/api/saas/membership/orders/{order_id}/simulate-pay', headers=headers).status_code == 404
     app.config['SAAS_PAYMENT_SIMULATOR'] = True
     paid = client.post(f'/api/saas/membership/orders/{order_id}/simulate-pay', headers=headers)
@@ -1062,7 +1064,7 @@ def test_native_refund_revokes_only_after_channel_success(client, app, monkeypat
     assert requested.status_code == 200
     assert requested.get_json()['refund']['status'] == 'PROCESSING'
     with app.extensions['saas_engine'].connect() as conn:
-        assert conn.execute(text('SELECT status FROM membership_orders WHERE id=:id'), {'id': order_id}).scalar_one() == 'fulfilled'
+        assert conn.execute(text('SELECT status FROM membership_orders WHERE id=:id'), {'id': order_id}).scalar_one() == 'refund_pending'
         assert conn.execute(text('SELECT tier FROM users WHERE id=:uid'), {'uid': uid}).scalar_one() == 'starter'
     monkeypatch.setattr(NativeClient, 'query_refund', lambda self, refund_id: {
         'refund_id': 'channel-refund-2', 'out_trade_no': order_id,

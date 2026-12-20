@@ -1,5 +1,24 @@
 # Task Handoff
 
+## 2026-12-21 Round 2 精准返修（待最终放行，未提交）
+
+- 仅修外部指定4项：SMS窗口UPSERT原子重置、Agent API默认关闭、前视periods静态闸、前端tp/ts零值过滤；raw继续禁用，worker锁qfq。
+- A+D=32 passed，指定四文件=113 passed；真实PG同分钟拒绝/回拨放行且hits=1。
+- 未改生产数据、未全量回测、未真实支付、未commit/push。ECS部署与healthz/Agent API验收结果见09/10。
+
+## 2026-12-20 Round 1 四批修复完成，交 Round 2
+
+- `55_PAID_BETA_PRELAUNCH_AUDIT_2026-12-20.md` §5 已逐项勾选，含文件/行号/测试；09/10/11 同步记录。
+- 四批定向 A=15、B=73、C=129、D=152 passed；JS/静默与四批合计 89 passed/14 skipped。最终全量 **4121 passed、38 skipped、0 failed，600.70s**，详见 10 号。
+- 公网 healthz/new=200；人工履约工作台已在 9090；worker qfq+backtest_store active、轻槽=1、timer=18:10；未真实支付/全量回测。
+- 未 commit/push。外部复审若发现问题，仅做对应返修并复跑相关测试；用户确认后再分批提交。
+
+## 2026-12-20 付费内测上线前审查与专项修复交接（Round 1 → 待修复 → Round 2 复审）
+
+- 完整审查结果、证据行号、文档偏差与分批修复清单见 `docs/agent/55_PAID_BETA_PRELAUNCH_AUDIT_2026-12-20.md`。
+- 关键红线提醒：**切勿在未解决 P0-10（HFQ 尺度做仓位/手数/最低佣金 + QFQ K 线减 HFQ 成交价）前先修通 P0-9（`worker/runner.py:338` + `gui/engine.py:549-553` 绕过 env）同时保留 `QRE_PRICE_BASIS=raw`**。
+- WSL Agent 按 `55` 号文档第 5 节批次 A→B→C→D 逐批修复、补齐自动化测试与只读生产核验记录，写入 `09_CODING_HANDOFF.md` / `10_REVIEW_REPORT.md` 并在 `55` 号文档勾选进度；完成全部批次并自检绿灯后暂停提交，等待 Round 2 复审。
+
 ## 2026-12-16 回测11.62倍性能专项（验收通过，生产化待做）
 
 - 股票序普通表全市场5201股vectorized 815.115s，相对157.91分钟基线11.624倍。当前simulator/vectorized全量订单、交易、净值逐值一致。

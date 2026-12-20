@@ -152,7 +152,12 @@ class PostgresDataStore:
 
         grouped: dict[str, list[FactorFieldRequest]] = defaultdict(list)
         for request in field_requests:
-            grouped[request.qualified_table].append(request)
+            table_name = request.source_table
+            if request.source_schema == "factors":
+                table_name = f"{self.settings.factor_table_schema}.{table_name}"
+            else:
+                table_name = request.qualified_table
+            grouped[table_name].append(request)
 
         merged: pd.DataFrame | None = None
         for table_name, requests in grouped.items():
@@ -195,9 +200,12 @@ class PostgresDataStore:
         return frame
 
     def load_security_metadata(
-        self, ts_codes: list[str] | None = None, *, benchmark_code: str | None = None, as_of: date | None = None
+        self, ts_codes: list[str] | None = None, *, benchmark_code: str | None = None,
+        as_of: date | None = None, point_in_time: bool = False,
     ) -> pd.DataFrame:
         table_name = self.settings.tables.security_metadata_table
+        if point_in_time and not table_name and self.table_exists("reference.stock_basic", engine=self.reference_engine):
+            return self._load_reference_security_metadata_daily(ts_codes, as_of=as_of)
         if table_name:
             frame = self._load_security_metadata_table(table_name, ts_codes)
         elif self.table_exists("reference.stock_basic", engine=self.reference_engine):
@@ -324,6 +332,52 @@ class PostgresDataStore:
         frame["is_risk_warning"] = False
         frame["is_suspended"] = False
         return frame
+
+    def _load_reference_security_metadata_daily(self, ts_codes: list[str] | None, *, as_of: date | None = None) -> pd.DataFrame:
+        """逐交易日状态快照；最新 ST/停牌状态绝不回贴到历史。"""
+        params: dict[str, object] = {}
+        code_clause = ""
+        if ts_codes:
+            names = [f":code_{i}" for i in range(len(ts_codes))]
+            params.update({f"code_{i}": code for i, code in enumerate(ts_codes)})
+            code_clause = " AND ts_code IN (" + ",".join(names) + ")"
+        date_clause = " AND trade_date<=:as_of" if as_of else ""
+        if as_of:
+            params["as_of"] = as_of
+        static = pd.read_sql_query(text(
+            "SELECT ts_code,list_date,board FROM reference.stock_basic WHERE 1=1" + code_clause
+        ), con=self.reference_engine, params=params)
+        frame = static.assign(trade_date=pd.NaT)
+        frames: list[pd.DataFrame] = []
+        for table, column, suspend_filter in (
+            ("reference.stock_st", "is_st", ""),
+            ("reference.stock_suspend", "is_suspended", " AND suspend_type <> 'S'"),
+        ):
+            if not self.table_exists(table, engine=self.reference_engine):
+                continue
+            daily = pd.read_sql_query(text(
+                f"SELECT ts_code,trade_date,TRUE AS {column} FROM {table} "
+                f"WHERE 1=1{date_clause}{code_clause}{suspend_filter}"
+            ), con=self.reference_engine, params=params)
+            frames.append(daily)
+        if self.table_exists("reference.stock_risk_warning", engine=self.reference_engine):
+            risk = pd.read_sql_query(text(
+                "SELECT ts_code,trade_date,TRUE AS is_risk_warning FROM reference.stock_risk_warning r "
+                "JOIN (SELECT DISTINCT trade_date FROM public.stock_daily WHERE 1=1" + date_clause + ") d "
+                "ON r.start_date<=d.trade_date AND (r.end_date IS NULL OR r.end_date>=d.trade_date) "
+                "WHERE 1=1" + code_clause
+            ), con=self.reference_engine, params=params)
+            frames.append(risk)
+        daily = frames[0] if frames else pd.DataFrame(columns=["ts_code", "trade_date"])
+        for other in frames[1:]:
+            daily = daily.merge(other, on=["ts_code", "trade_date"], how="outer")
+        daily = daily.merge(static, on="ts_code", how="left")
+        for column in ("is_st", "is_suspended", "is_risk_warning"):
+            if column not in daily:
+                daily[column] = False
+            daily[column] = daily[column].fillna(False).astype(bool)
+        daily["trade_date"] = pd.to_datetime(daily["trade_date"])
+        return daily
 
     def _load_reference_security_metadata(self, ts_codes: list[str] | None, *, as_of: date | None = None) -> pd.DataFrame:
         stock_basic_table = "reference.stock_basic"

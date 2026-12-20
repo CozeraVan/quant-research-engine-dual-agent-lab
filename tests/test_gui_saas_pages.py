@@ -2748,7 +2748,8 @@ class TestAuthBypass:
 
     def test_core_apis_without_token(self, bypass_client):
         # 无 token 直接建任务、查列表、查 me（自动建 staging@local 用户）
-        created = bypass_client.post("/api/saas/jobs", json={"yaml": "x", "kind": "smoke"})
+        created = bypass_client.post("/api/saas/jobs", json={"yaml": "x", "kind": "smoke",
+                                                            "params": {"codes": ["000001.SZ"]}})
         assert created.status_code == 200
         me = bypass_client.get("/api/saas/me").get_json()["user"]
         assert me["email"] == "staging@local"

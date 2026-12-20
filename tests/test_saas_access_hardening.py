@@ -130,7 +130,7 @@ def _guest_cookie(resp) -> tuple[object | None, str]:
 def _completed_job(client, uid=1, name="classic"):
     """登录用户提交 + worker 回传 → completed（新结果自带 verified 合同）。"""
     resp = client.post("/api/jobs", json={"yaml": "x", "kind": "full", "name": name,
-                                          "params": {"start": "2026-01-01", "end": "2026-03-01"}},
+                                          "params": {"codes": ["000001.SZ"], "start": "2026-01-01", "end": "2026-03-01"}},
                        headers={"X-User-Id": str(uid)})
     job_id = resp.get_json()["job_id"]
     client.post("/api/worker/jobs/claim", json={"worker_id": "w1"}, headers=WORKER_HEADERS)
@@ -440,7 +440,7 @@ class TestJobDetailIdor:
     @pytest.mark.parametrize("url", ["/api/jobs/{jid}", "/api/saas/jobs/{jid}"])
     def test_private_job_matrix(self, client, app, url):
         resp = client.post("/api/jobs", json={"yaml": "x", "kind": "full", "name": "t",
-                                              "params": {"start": "2026-01-01", "end": "2026-03-01"}},
+                                              "params": {"codes": ["000001.SZ"], "start": "2026-01-01", "end": "2026-03-01"}},
                            headers={"X-User-Id": "1"})
         jid = resp.get_json()["job_id"]
         anon = app.test_client()
@@ -646,7 +646,7 @@ class TestShareLinkCreate:
 
     def test_incomplete_409(self, client):
         resp = client.post("/api/jobs", json={"yaml": "x", "kind": "full",
-                                              "params": {"start": "2026-01-01", "end": "2026-03-01"}},
+                                              "params": {"codes": ["000001.SZ"], "start": "2026-01-01", "end": "2026-03-01"}},
                            headers={"X-User-Id": "1"})
         jid = resp.get_json()["job_id"]
         r = _create_share(client, jid, uid=1)

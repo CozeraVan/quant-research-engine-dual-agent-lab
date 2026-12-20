@@ -182,7 +182,7 @@
     <div class="modal">
       <h3>游客免登录测试</h3>
       <p id="guest-modal-text">游客可免登录测试策略：<b>最多 1 只股票（自选不足自动随机补齐）· 近 5 年区间 · 每日 1 次 · 结果次日清空</b>。<br>
-      注册会员可解锁：全部功能（全市场/板块/不限股票数/不限次数）、记录永久保存。</p>
+      注册会员每周期可测 10 次、每次最多 10 只股票；全市场全期回测需购买单次权益或会员。</p>
       <p class="result-box err" id="guest-modal-err" style="display:none"></p>
       <div class="m-actions">
         <button class="btn btn-ghost" id="guest-cancel">取消</button>
@@ -415,6 +415,28 @@ function paramSetOpen(open){
 }
 
 // ---------- 入口 1：自然语言 → /api/saas/nl/compile ----------
+function syncCompiledExecution(compiled){
+  const holding = compiled.holding || {}, execution = compiled.execution || {}, risk = compiled.risk || {};
+  if (holding.max_holding_days !== undefined) $('#p-holding').value = String(holding.max_holding_days || 0);
+  if (execution.entry_price) $('#p-entry-price').value = execution.entry_price;
+  if (execution.exit_price) $('#p-exit-price').value = execution.exit_price;
+  [['stop_loss_pct','#p-sl'],['take_profit_pct','#p-tp'],['trailing_stop_pct','#p-ts']].forEach(function(pair){
+    if (risk[pair[0]] !== undefined) $(pair[1]).value = Number(risk[pair[0]]) > 0 ? String(risk[pair[0]]) : '';
+  });
+}
+function parseCompiledExecution(yaml){
+  const out = {holding:{}, execution:{}, risk:{}};
+  const hold = yaml.match(/^\s*max_holding_days:\s*(\d+)\s*$/m);
+  if (hold) out.holding.max_holding_days = Number(hold[1]);
+  const entry = yaml.match(/^\s*entry_price:\s*(\w+)\s*$/m), exit = yaml.match(/^\s*exit_price:\s*(\w+)\s*$/m);
+  if (entry) out.execution.entry_price = entry[1];
+  if (exit) out.execution.exit_price = exit[1];
+  ['stop_loss_pct','take_profit_pct','trailing_stop_pct'].forEach(function(key){
+    const match = yaml.match(new RegExp('^\\s*' + key + ':\\s*([0-9.]+)\\s*$', 'm'));
+    if (match) out.risk[key] = Number(match[1]);
+  });
+  return out;
+}
 $$('.nl-ex').forEach(c => c.addEventListener('click', () => { $('#nl-text').value = c.textContent.trim(); $('#nl-text').focus(); }));
 async function doNlCompile(force){
   const txt = $('#nl-text').value.trim(), st = $('#nl-status'), box = $('#nl-result');
@@ -439,6 +461,7 @@ async function doNlCompile(force){
     if (d.ok){
       st.textContent = '编译成功（用时 ' + Math.round((Date.now() - t0) / 1000) + ' 秒）';
       setYaml(d.yaml);
+      syncCompiledExecution(d.compiled || parseCompiledExecution(d.yaml));
       const nm = (d.yaml.match(/^\s*name:\s*(\S+)\s*$/m) || [])[1];
       if (nm && !userNamed){ lastAuto = nm; $('#p-sname').value = nm; }
       box.className = 'result-box ok'; box.style.display = 'block';
@@ -1005,9 +1028,9 @@ function buildParams(){
   }
   const num = id => { const v = $(id).value.trim(); return v === '' ? null : Number(v); };
   const sl = num('#p-sl'), tp = num('#p-tp'), ts = num('#p-ts');
-  if (sl != null) params.stop_loss_pct = sl;
-  if (tp != null) params.take_profit_pct = tp;
-  if (ts != null) params.trailing_stop_pct = ts;
+  if (sl != null && sl > 0) params.stop_loss_pct = sl;
+  if (tp != null && tp > 0) params.take_profit_pct = tp;
+  if (ts != null && ts > 0) params.trailing_stop_pct = ts;
   const hold = $('#p-holding').value.trim();
   // 留空 = 不限（0），与输入框占位符承诺一致；引擎端以 params 为权威覆盖 YAML holding 节
   params.max_holding_days = hold ? parseInt(hold, 10) : 0;

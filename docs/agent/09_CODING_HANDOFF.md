@@ -1,5 +1,34 @@
 # Coding Handoff
 
+## 2026-12-21 Round 2 精准返修（待最终放行，未提交）
+
+- 改动仅 `gui/saas/app.py`、`evaluation/signals.py`、`gui/saas/templates/new.html` 及 A/D 测试；SMS UPSERT跨窗口原子重置，Agent API缺省0，periods静态非负，tp/ts零值过滤。
+- A+D=32 passed，指定四文件=113 passed；真实PG测试同分钟第二次拒绝、回拨分钟/小时后hits=1并放行。
+- 内测继续禁用raw并锁qfq。ECS回滚 `/tmp/qre-deploy-20261220T210949Z.bak`；公网healthz=200、`/api/agent/`=404。未改生产数据、未全量回测、未真实支付、未commit/push。
+
+## 2026-12-20 付费内测 Round 1 四批修复（待 Round 2，未提交）
+
+- 权威逐项证据已写 `55_PAID_BETA_PRELAUNCH_AUDIT_2026-12-20.md` §5；A/B/C/D 均已实施并部署，未 commit/push。
+- A：保留参数剥离、范围硬闸、Agent API 默认不注册且生产关闭、稳定 SECRET_KEY、PG OIDC/SMS、上传租约与路径加固；9090 显示真实开关和 SMS 限流。
+- B：9090 人工收款工作台支持 single_full/三档会员，金额核对、唯一收款参考号、同事务幂等履约、撤销审计；Native UTF-8/fail-closed、退款竞态和续费边界已修。
+- C：任务级 input_snapshot 成为 worker/结果唯一 YAML 来源；冒烟 approving 状态防并发；NL 编译回填 holding/execution/risk；轻槽=1；上传失败不重算；删除先库后盘。
+- D：生产先锁 qfq 再修 env 透传；PIT 日状态、报表单位、策略夏普、缺口对齐、负 shift/bfill、920/零价、同步水位和 /healthz 已修。`_pit_financial_panel` 副本 14,388,477 行已补建。
+- 定向：A 15 passed；B 73 passed；C 129 passed；D 152 passed；四批+JS/静默守卫 89 passed/14 skipped。
+- 部署：ECS 最终回滚 `/tmp/qre-deploy-20261220T114616Z.bak`；公网 `/healthz`=200、`/saas/new`=200；worker qfq+backtest_store active，轻槽=1，symbol timer=18:10 且 enabled。
+- 生产 schema 已 apply；未发起支付、未跑全市场回测、未读取/输出敏感值。最终全量 `uv run pytest -q`：**4121 passed、38 skipped、0 failed，600.70s**，详见 10 号自审。
+
+## 2026-12-17 股票序生产化完成
+
+- 全历史`backtest_store`为LOGGED普通表，11表全字段与源表零差异；生产worker env已启用schema和market table，价格口径仍raw。
+- `symbol-store-daily.timer`已enable+active，工作日17:10运行，取11源表最新日最小值；手动同步与水位验收通过。
+- 最终4080 passed/38 skipped；正式全市场825.920s/11.47倍。回退：恢复`/etc/qre-saas-worker.env.bak-symbol-store-20261217`并重启worker，源表无需回滚。
+
+## 2026-12-16 股票序副本同步与水位
+
+- `SymbolStoreSynchronizer`只允许隔离schema，禁止public/factors覆盖；样本同步不推进全局水位，全日同步才记录watermark。
+- CLI`sync_symbol_store.py --schema ... --date ... [--codes ...] [--check-current] [--dry-run]`。12-15水位面对12-16源数据正确拒绝，同步12-16后11数据集current。
+- 50项相关测试通过；全日各列IS DISTINCT FROM差异合计0。生产默认仍factors/public，未开启副本。
+
 ## 2026-12-16 回测性能专项
 
 - 优化包括显式股票并行索引读取、预检内存收敛、事件循环/IC/分位/报告与流式去重；新增52号专项记录所有失败尝试与最终数据布局。

@@ -200,7 +200,7 @@ class TestRatioColumnDetection:
         assert is_ratio_column("total_return")
         assert is_ratio_column("drawdown_pct")
         assert is_ratio_column("excess_return_vs_buy_hold")
-        assert is_ratio_column("sharpe")
+        assert not is_ratio_column("sharpe")  # 风险调整倍数，不是百分比
 
     def test_count_columns_are_not_ratios(self):
         assert not is_ratio_column("win_count")

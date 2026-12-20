@@ -108,7 +108,7 @@ def _complete_via_worker(client, job_id, *, summary=None, chart=None, data_until
 
 def _new_job(client, uid=1):
     resp = client.post("/api/jobs", json={"yaml": "x", "kind": "full", "name": "t",
-                                          "params": {"start": "2026-01-01", "end": "2026-03-01"}},
+                                          "params": {"codes": ["000001.SZ"], "start": "2026-01-01", "end": "2026-03-01"}},
                        headers={"X-User-Id": str(uid)})
     assert resp.status_code == 200, resp.get_json()
     return resp.get_json()["job_id"]

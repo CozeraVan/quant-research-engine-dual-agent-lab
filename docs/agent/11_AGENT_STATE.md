@@ -19,6 +19,39 @@ This file is the source of truth for single-agent workflow recovery.
 > 32 项远期/挂起任务（来自 §7、§8 N1–N4、§11.4/§11.7 与 19/20/21/22 专项文档）。
 > 只报 A–E 会让用户误以为「挂起任务又不见了」——已因此被质疑多次，禁止再犯。
 
+### 2026-12-21 付费内测 Round 2 精准返修（待最终放行，未提交）
+
+- 仅完成外部指定4项：SMS跨分钟/小时原子重置防永久429、Agent API缺省0、shift/pct_change/diff静态非负periods、前端tp/ts正值过滤。
+- 真实PG窗口测试与A+D=32 passed、指定四文件=113 passed。内测raw继续禁用且worker锁qfq，未改生产数据/真实支付/全量回测，未commit/push。
+
+### 2026-12-20 付费内测 Round 1 专项修复（已部署，待 Round 2，未提交）
+
+- 55 号 §5 的 A/B/C/D 已全部勾选并附文件/测试证据。人工收款工作台、订单竞态、冒烟快照与状态机、qfq 安全口径、PIT/报表/同步/健康探针均完成。
+- 定向结果：A 15 passed；B 73 passed；C 129 passed；D 152 passed；四批+JS/静默守卫 89 passed/14 skipped。最终全量 **4121 passed、38 skipped、0 failed，600.70s**，详见 10 号自审。
+- ECS 已部署且公网 healthz/new=200，回滚 `/tmp/qre-deploy-20261220T112502Z.bak`；生产 Agent API=0、支付 Native 仍关闭。worker=qfq+backtest_store active，轻槽=1，timer=18:10；PIT 副本 14,388,477 行。
+- 未 commit/push、未真实支付、未跑全市场回测。下一步只做外部 Round 2 复审及必要返修，复审和用户确认后统一分批提交。
+
+### 2026-12-20 付费内测上线前审查（ROUND 1：暂不建议内测，待专项修复）
+
+- 权威报告与最小修复清单：`docs/agent/55_PAID_BETA_PRELAUNCH_AUDIT_2026-12-20.md`（只读审查基线 `perf/backtest-10x` `3835052` + 21 项未提交改动，未改代码、未提交、未触碰生产库）。
+- 结论：暂不建议立即开启付费内测，共定位 13 项 P0 与 12 项 P1，核心阻塞集中在：个人收款人工确认/发权益入口缺失（P0-1）、微信 Native 中文 `latin-1` 必崩（P0-2）、双 worker 下 `SECRET_KEY`/`oidc_states` 失效（P0-3）、`params.db_url`/`codes_auto_fill`/省略股票池/Agent API 越权绕过（P0-4/5/6）、待确认冒烟产物被秒删与 `strategies.yaml` 原地覆写破坏哈希（P0-7/8）、生产 worker 实际绕过 `backtest_store`/`raw` 且 `raw` 下存在 HFQ/QFQ 混用雷区（P0-9/10）、前视/报表单位/个股夏普错算（P0-11/12）、`symbol-store-daily.timer` 17:10 抢跑与漏建 `_pit_financial_panel`（P0-13）。
+- 下一步：由 WSL Agent 按 `55` 号文档第 5 节分批（A/B/C/D）专项修复并补齐验收测试与自审证据，完成后交回外部进行 Round 2 复审，复审通过后再最终 commit/push。
+
+### 2026-12-17 新引擎稳定性补全（DONE，待提交）
+
+- 首版漏8表已补建并逐值全0；目录守卫防止回归。多因子止盈止损与Alpha191逐值通过。
+- worker回退稳定源表再恢复副本的实际演练完成；19数据集current、timer active。最终回归4081 passed/38 skipped、0 failed，821.93s。新增改动未commit/push。
+
+### 2026-12-17 股票序副本生产化（DONE，待提交）
+
+- 全历史LOGGED 11表零差异；正式开关全市场825.920s、历史11.47倍；raw两股逐值通过，最终4080 passed/38 skipped。
+- 生产worker已启用`backtest_store`，日更timer active，11数据集current。worker回滚`/etc/qre-saas-worker.env.bak-symbol-store-20261217`，ECS回滚`/tmp/qre-deploy-20261216T214911Z.bak`。新增代码与文档待用户批准后commit/push。
+
+### 2026-12-16 股票序副本生产化（读取开关DONE，同步待做）
+
+- 性能基线`3835052`已push。新增显式`QRE_FACTOR_TABLE_SCHEMA`，缺省factors不变；47项测试通过。ECS代码已部署但生产未开启，回滚`/tmp/qre-deploy-20261216T092203Z.bak`。
+- 合同`change_requests/CR-2026-12-16_symbol_store_production.md`。下一步同步/水位校验，不得将UNLOGGED实验表直接上线。
+
 ### 2026-12-16 回测性能专项（实验验收DONE，生产化待做）
 
 - 全市场5201股815.115s、11.624倍，当前simulator/vectorized全量逐值一致；证据52号专项和`current-engine-parity.json`。

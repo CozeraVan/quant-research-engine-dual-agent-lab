@@ -1,0 +1,11 @@
+[Unit]
+Description=Synchronize daily market and factors to the symbol-ordered backtest store
+After=postgresql.service indicators-tushare-daily.service panel-factors-daily.service
+OnFailure=qre-ops-alert@%n.service
+
+[Service]
+Type=oneshot
+User=van
+WorkingDirectory=/home/van/quant-workspace/quant-research-engine-dual-agent-lab
+Environment=TZ=Asia/Shanghai QRE_MARKET_DB_URL=postgresql+psycopg:///tushare_data QRE_SYMBOL_STORE_SCHEMA=backtest_store
+ExecStart=/usr/bin/flock -x /tmp/qre-market-refresh.lock /home/van/quant-workspace/quant-research-engine-dual-agent-lab/.venv/bin/python scripts/sync_symbol_store_latest.py

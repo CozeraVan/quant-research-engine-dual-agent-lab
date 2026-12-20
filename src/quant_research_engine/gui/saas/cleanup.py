@@ -23,20 +23,22 @@ def cleanup_guest_jobs(db_url: str, upload_root: str | Path) -> dict[str, int]:
     removed_dirs = 0
     with engine.begin() as conn:
         stale = conn.execute(
-            text("SELECT id FROM jobs WHERE user_id IS NULL AND created_at::date < now()::date")
+            text("SELECT id FROM jobs WHERE user_id IS NULL AND created_at::date < now()::date "
+                 "AND status NOT IN ('queued','leased','running','uploading') "
+                 "AND NOT EXISTS (SELECT 1 FROM showcase sc WHERE sc.job_id=jobs.id AND sc.is_active)")
         ).scalars().all()
-        for job_id in stale:
-            job_dir = root / f"job_{job_id}"
-            if job_dir.is_dir():
-                shutil.rmtree(job_dir)
-                removed_dirs += 1
         conn.execute(
             text("DELETE FROM results WHERE job_id = ANY(:ids)"), {"ids": stale}
         )
         conn.execute(
-            text("DELETE FROM jobs WHERE user_id IS NULL AND created_at::date < now()::date")
+            text("DELETE FROM jobs WHERE id = ANY(:ids)"), {"ids": stale}
         )
         conn.execute(text("DELETE FROM strategies WHERE user_id IS NULL AND id NOT IN (SELECT strategy_id FROM jobs)"))
+    for job_id in stale:
+        job_dir = root / f"job_{job_id}"
+        if job_dir.is_dir():
+            shutil.rmtree(job_dir)
+            removed_dirs += 1
     engine.dispose()  # 释放连接（测试 fixture 拆库/定时任务退出都要求无悬挂连接）
     return {"jobs": len(stale), "dirs": removed_dirs}
 

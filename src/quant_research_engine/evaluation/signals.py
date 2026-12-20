@@ -25,8 +25,34 @@ _BIN_OPS: dict[type[ast.operator], Callable[[object, object], object]] = {
 }
 
 
+def _static_integer(node: ast.AST) -> int | None:
+    """仅接受可静态求值的整数及加减表达式；变量/调用一律拒绝。"""
+    if isinstance(node, ast.Constant):
+        return node.value if isinstance(node.value, int) and not isinstance(node.value, bool) else None
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+        value = _static_integer(node.operand)
+        return None if value is None else (-value if isinstance(node.op, ast.USub) else value)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub)):
+        left, right = _static_integer(node.left), _static_integer(node.right)
+        if left is None or right is None:
+            return None
+        return left + right if isinstance(node.op, ast.Add) else left - right
+    return None
+
+
 def evaluate_expression_signal(frame: pd.DataFrame, expression: str) -> pd.Series:
     tree = ast.parse(expression, mode="eval")
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            if node.func.attr in {"bfill", "backfill"}:
+                raise ValueError("look-ahead/backfill is forbidden (前视填充)")
+            if node.func.attr in {"shift", "pct_change", "diff"}:
+                period_args = list(node.args[:1])
+                period_args.extend(kw.value for kw in node.keywords if kw.arg == "periods")
+                for arg in period_args:
+                    value = _static_integer(arg)
+                    if value is None or value < 0:
+                        raise ValueError("look-ahead or non-static period is forbidden (前视周期)")
     result = _eval_node(tree.body, frame)
     if not isinstance(result, pd.Series):
         raise ValueError("Signal expression must evaluate to a boolean series")

@@ -72,7 +72,7 @@ class NativeClient:
     def _call(self, method: str, path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
         body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")) if payload is not None else ""
         response = self.session.request(
-            method, API_ROOT + path, data=body,
+            method, API_ROOT + path, data=body.encode("utf-8"),
             headers={"Authorization": self._authorization(method, path, body),
                      "Content-Type": "application/json", "Accept": "application/json"},
             timeout=30,

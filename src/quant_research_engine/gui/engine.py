@@ -110,6 +110,21 @@ def build_market_profile(overrides: dict[str, float] | None) -> Any:
     return profile
 
 
+def _database_settings(db_url: str | None):
+    """显式连接只覆盖 URL，不绕过 schema、表名和价格口径环境配置。"""
+    from quant_research_engine.data.settings import DatabaseSettings
+
+    return DatabaseSettings.from_env(market_db_url=db_url) if db_url else DatabaseSettings.from_env()
+
+
+def _positive_pct_or_none(value: Any) -> float | None:
+    """0/空值表示未启用，不把 0 传给止损止盈计算。"""
+    if value in (None, ""):
+        return None
+    number = float(value)
+    return number if number > 0 else None
+
+
 def _override_holding_days(spec: Any, max_holding_days: int | None) -> Any:
     """显式 max_holding_days 覆盖 YAML holding 节；None 保持 YAML 原值。
 
@@ -246,7 +261,7 @@ def _sample_random_universe(random_n: int, seed: str, *, db_url: str | None = No
     from quant_research_engine.data.postgres import PostgresDataStore
     from quant_research_engine.data.universe_rules import filter_untrusted_symbols
 
-    settings = DatabaseSettings(market_db_url=db_url) if db_url else DatabaseSettings.from_env()
+    settings = DatabaseSettings.from_env(market_db_url=db_url)
     store = PostgresDataStore(settings)
     meta = store.load_security_metadata(ts_codes=None)
     pool = sorted(meta["ts_code"].dropna().astype(str).unique().tolist())
@@ -546,11 +561,15 @@ def _run_via_module(
         from quant_research_engine.data.assembler import ResearchFrameAssembler
         from quant_research_engine.config.loader import load_market_profile
 
-        settings = (
-            DatabaseSettings(market_db_url=db_url)
-            if db_url
-            else DatabaseSettings.from_env()
-        )
+        settings = _database_settings(db_url)
+        if settings.factor_table_schema != "factors":
+            from quant_research_engine.data.symbol_store import SymbolStoreSynchronizer
+
+            freshness = SymbolStoreSynchronizer(settings.market_db_url, settings.factor_table_schema)
+            try:
+                freshness.assert_current()
+            finally:
+                freshness.close()
         store = PostgresDataStore(settings)
         store.ping()
 
@@ -559,6 +578,9 @@ def _run_via_module(
         # 与引擎生效值保持一致，不再依赖前端把表单值注入 YAML holding 节
         # （YAML 自带 max_holding_days 时前端不覆盖，导致落库≠生效）。
         spec = _override_holding_days(spec, max_holding_days)
+        stop_loss_pct = _positive_pct_or_none(stop_loss_pct) or spec.stop_loss_pct
+        take_profit_pct = _positive_pct_or_none(take_profit_pct) or spec.take_profit_pct
+        trailing_stop_pct = _positive_pct_or_none(trailing_stop_pct) or spec.trailing_stop_pct
         if spec.strategy_type == "chanlun_structure" and mode == "shared":
             raise ValueError("chanlun_structure 首版仅支持 single/batch 独立资金回测，不支持 shared")
         # 显式回测参数优先；未指定时读取策略 execution.entry_price/exit_price。
@@ -765,6 +787,9 @@ def _execute_engine(
             holding_days=spec.holding_days,
             entry_price_column=entry_price_column,
             exit_price_column=exit_price_column,
+            stop_loss_pct=stop_loss_pct,
+            take_profit_pct=take_profit_pct,
+            trailing_stop_pct=trailing_stop_pct,
             chanlun_config=spec.chanlun,
         )
         if spec.strategy_type == "chanlun_structure":

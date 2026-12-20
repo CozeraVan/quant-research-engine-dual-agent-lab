@@ -1,5 +1,32 @@
 # Review Report
 
+## 2026-12-21 Round 2 精准返修自审
+
+- Review Status：PASS（待外部最终放行），仅修指定4项，无已知Required Fixes，未commit/push。
+- 根因逐一锁定：UPSERT跨窗口WHERE不返回行、Agent API缺省fail-open、periods关键字/表达式绕过、tp/ts未过滤0。未做无关重构。
+- A+D=32 passed，指定四文件=113 passed；真实PostgreSQL窗口回拨测试验证hits重置。生产raw仍禁用，worker锁qfq。
+- ECS回滚 `/tmp/qre-deploy-20261220T210949Z.bak`；公网healthz=200、Agent API=404。未修改生产数据、未跑全量、未真实支付。
+
+## 2026-12-20 付费内测 Round 1 四批修复最终自审
+
+- Review Status：PASS（待外部 Round 2，不等于批准收费），无已知 Required Fixes。55 号 §5 A/B/C/D 全部逐项完成，未做第 6 节延后项，未 commit/push。
+- 核心红线按顺序执行：生产先锁 `QRE_PRICE_BASIS=qfq`，再修 env 透传；没有激活 raw 下 HFQ 手数/佣金/QFQ 展示混用。worker=qfq+backtest_store active。
+- 人工履约复用 membership_orders/entitlements/payment_events，管理员金额核对、唯一收款参考号、同事务幂等发权益、撤销留痕和非 owner 实角色测试通过；真实 Native 继续关闭。
+- 最终完整回归：`uv run pytest -q` = **4121 passed、38 skipped、0 failed，600.70s**。此前 33 个失败已逐项销号，所在 9 文件定向复跑 214 passed。
+- 定向：A 15、B 73、C 129、D 152 passed；四批+模板/静默守卫 89 passed/14 skipped；Agent API 80、旧 Store 兼容 332、范围/报表兼容 87 passed。
+- 生产：公网 `/healthz` 200、`/saas/new` 200、Agent API 404、支付 enabled=false、native_configured=false；匿名人工订单接口 404。ECS 最终回滚 `/tmp/qre-deploy-20261220T114616Z.bak`。
+- `scripts/check-progress-docs.sh` 与 `git diff --check` 通过。未真实支付、未全市场回测、未读取/打印密钥或用户隐私，游戏快照/macd 日志/ema_sma_priority 等无关未提交文件未触碰。
+
+## 2026-12-17 股票序生产化最终自审
+
+- Review Status：PASS，无Required Fixes。全历史副本全字段零差异，正式开关不依赖monkeypatch，raw生产口径对账通过，4080项完整回归全绿。
+- 早期UNLOGGED副本漏11股问题没有进入正式副本；正式路径重跑和当前Timescale对账证明完整。生产回退仅恢复env并重启，源数据始终未改。
+
+## 2026-12-16 股票序生产化同步自审
+
+- Review Status：PASS（代码与小样本），无Required Fixes。样本不污染水位，源schema写入被禁止，缺最新日直接失败，重跑行数不膨胀。
+- 真实全日全字段审计通过；尚未建立全历史LOGGED副本，也未开启生产读取，因此不宣称生产提速已上线。
+
 ## 2026-12-16 回测性能专项自审
 
 - Review Status：PASS（实验验收），无Required Fixes。11.624倍为完整端到端实测；当前双引擎5201股及全部订单/交易/净值逐值通过。

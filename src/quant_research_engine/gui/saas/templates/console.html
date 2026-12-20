@@ -65,6 +65,19 @@
         <div class="metric-strip" id="ov-membership-ops"></div>
       </div>
       <div class="card">
+        <h2>人工收款履约 <button type="button" class="tip-trigger" data-tip="用于个人收款阶段。按用户 ID、商品、实付金额和唯一收款参考号确认，金额必须与服务端商品价格一致；重复参考号幂等返回。已核销权益不可撤销。" aria-label="人工收款履约说明">?</button></h2>
+        <form id="manual-payment-form" class="form-grid">
+          <label>用户 ID<input id="manual-user-id" type="number" min="1" required></label>
+          <label>商品<select id="manual-sku"><option value="single_full">单次全期全量（9.9 元）</option><option value="starter">初级会员（29.9 元）</option><option value="advanced">高级会员（69.9 元）</option><option value="diamond">钻石会员（199 元）</option></select></label>
+          <label>实付金额（分）<input id="manual-paid" type="number" min="1" value="990" required></label>
+          <label>收款参考号<input id="manual-ref" maxlength="128" required></label>
+          <label>备注<input id="manual-note" maxlength="1000"></label>
+          <button class="btn" type="submit">确认收款并发放权益</button>
+        </form>
+        <div id="manual-payment-result" role="status"></div>
+        <table class="tbl"><thead><tr><th>订单</th><th>用户</th><th>商品</th><th>渠道</th><th>状态</th><th>权益</th><th>收款参考号</th><th>操作</th></tr></thead><tbody id="manual-orders"></tbody></table>
+      </div>
+      <div class="card">
         <h2>范围限制 <button type="button" class="tip-trigger" data-tip="全量/大规模与中小任务分池；自然语言文本不能覆盖服务端参数闸。" aria-label="范围限制说明">?</button></h2>
         <div class="metric-strip" id="ov-scope-policy"></div>
       </div>
@@ -392,6 +405,9 @@
       metric('默认每分钟请求', num((ag.defaults || {}).rate_per_minute) + ' 次', '超限 429 并带 Retry-After') +
       metric('夜间窗口认领', (ag.defaults || {}).nightly_only ? '是（' + esc((ag.defaults || {}).nightly_window || '') + '）' : '否', '默认只在夜间窗口被认领，避免挤占真人时段') +
       metric('全市场权限', (ag.defaults || {}).allow_full_market ? '默认允许' : '默认禁止', '授予后仍受研究会话预算约束；抽样粗筛→短名单全量两阶段强制') +
+      metric('短信目标限频', num(ag.sms_target_per_minute) + ' 次/分钟', '同一手机号；生产走 PostgreSQL 原子计数') +
+      metric('短信 IP 限频', num(ag.sms_ip_per_hour) + ' 次/小时', '取 nginx X-Real-IP；生产走 PostgreSQL 原子计数') +
+      metric('短信限流计数', num(ag.sms_rate_limit_rows) + ' 行 / ' + num(ag.sms_rate_limit_hits) + ' 次', '当前限流窗口桶与累计发码占用次数') +
       (rows ? '<table class="tbl"><thead><tr><th>名称</th><th>前缀</th><th>Scopes</th><th>状态</th>'
         + '<th class="num">日提交</th><th class="num">在飞</th><th>全市场</th><th>最近使用</th></tr></thead>'
         + '<tbody>' + rows + '</tbody></table>'
@@ -587,7 +603,7 @@
     }).catch(function(){});
   });
   // --- N1b 权限配置 ---
-  var TIER_LABELS = {guest: '游客', member: '注册会员', paid: '付费会员'};
+  var TIER_LABELS = {guest: '游客', member: '注册会员', paid: '付费会员', starter: '初级会员', advanced: '高级会员', diamond: '钻石会员'};
   function loadPolicies(){
     apiFetch('/api/saas/console/policies').then(function(r){ return r.json(); }).then(function(d){
       if (!d.ok) return;
@@ -616,6 +632,41 @@
     }).catch(function(){});
   });
 
+  function loadManualOrders(){
+    apiFetch('/api/saas/console/payments/orders').then(function(r){ return r.json(); }).then(function(d){
+      if (!d.ok) return;
+      document.getElementById('manual-orders').innerHTML = d.orders.map(function(o){
+        var refund = o.status === 'fulfilled' && o.channel === 'manual'
+          ? '<button class="btn-sm" data-manual-refund="' + esc(o.id) + '">撤销退款</button>' : '';
+        return '<tr><td><code>' + esc(o.id) + '</code></td><td>' + o.user_id + '</td><td>' + esc(o.sku) +
+          '</td><td>' + esc(o.channel) + '</td><td>' + esc(o.status) + '</td><td>' + esc(o.entitlement_status || '—') +
+          '</td><td>' + esc(o.external_ref || '—') + '</td><td>' + refund + '</td></tr>';
+      }).join('');
+    });
+  }
+  document.getElementById('manual-sku').addEventListener('change', function(ev){
+    document.getElementById('manual-paid').value = {single_full:990,starter:2990,advanced:6990,diamond:19900}[ev.target.value];
+  });
+  document.getElementById('manual-payment-form').addEventListener('submit', function(ev){
+    ev.preventDefault();
+    var body = {user_id:Number(document.getElementById('manual-user-id').value),
+      sku:document.getElementById('manual-sku').value,
+      paid_amount_cents:Number(document.getElementById('manual-paid').value),
+      external_ref:document.getElementById('manual-ref').value,
+      note:document.getElementById('manual-note').value};
+    apiFetch('/api/saas/console/payments/manual', {json:body}).then(function(r){ return r.json(); }).then(function(d){
+      document.getElementById('manual-payment-result').textContent = d.ok ? '权益已发放：' + d.order.id : (d.error || '履约失败');
+      if (d.ok) loadManualOrders();
+    });
+  });
+  document.getElementById('manual-orders').addEventListener('click', function(ev){
+    var id = ev.target.dataset && ev.target.dataset.manualRefund;
+    if (!id || !confirm('确认撤销该订单权益并登记人工退款？')) return;
+    apiFetch('/api/saas/console/payments/orders/' + id + '/refund', {json:{note:'管理台人工撤销'}})
+      .then(function(r){ return r.json(); }).then(function(d){ if (!d.ok) alert(d.error || '撤销失败'); loadManualOrders(); });
+  });
+  loadManualOrders();
+
   // --- E2 用户 ---
   function loadUsers(){
     apiFetch('/api/saas/console/users').then(function(r){ return r.json(); }).then(function(d){
@@ -638,7 +689,12 @@
   }
   document.getElementById('users-tbody').addEventListener('change', function(ev){
     if (!ev.target.classList.contains('tier-sel')) return;
-    apiFetch('/api/saas/console/users/' + ev.target.dataset.uid + '/tier', {json: {tier: ev.target.value}})
+    var days = 0;
+    if (ev.target.value !== 'member') {
+      days = Number(prompt('请输入本次调档有效天数（1~3660）；实际收款请改用人工履约', '30'));
+      if (!Number.isInteger(days) || days < 1 || days > 3660) { loadUsers(); return; }
+    }
+    apiFetch('/api/saas/console/users/' + ev.target.dataset.uid + '/tier', {json: {tier: ev.target.value, days:days}})
       .then(function(r){ return r.json(); }).then(function(d){
         if (!d.ok){ alert(d.error || '操作失败'); } loadUsers();
       }).catch(function(){});

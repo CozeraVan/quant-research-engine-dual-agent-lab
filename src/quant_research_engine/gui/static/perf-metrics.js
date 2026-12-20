@@ -147,6 +147,17 @@
    *            alpha_annual:number|null, n:number}|null}
    *          任何一步样本不足都返回对应项 null；整体无数据返回 null（调用方整块隐藏）。
    */
+  function pairedReturns(equity, benchmark) {
+    var strategy = [], benchmarkReturns = [];
+    for (var i = 1; i < Math.min(equity.length, benchmark.length); i++) {
+      if (!isNum(equity[i]) || !isNum(equity[i - 1]) || !isNum(benchmark[i]) || !isNum(benchmark[i - 1])) continue;
+      if (equity[i - 1] <= 0 || benchmark[i - 1] <= 0) continue;
+      strategy.push(equity[i] / equity[i - 1] - 1);
+      benchmarkReturns.push(benchmark[i] / benchmark[i - 1] - 1);
+    }
+    return {strategy: strategy, benchmark: benchmarkReturns};
+  }
+
   function riskAdjusted(o) {
     o = o || {};
     var eq = dailyReturns(o.equity || []);
@@ -165,7 +176,9 @@
         var v = idx[dates[j]];
         aligned.push(isNum(v) ? v : null);
       }
-      bRet = dailyReturns(aligned);
+      var paired = pairedReturns(o.equity || [], aligned);
+      eq = paired.strategy;
+      bRet = paired.benchmark;
     } else {
       // 基准与 equity 已同年份对齐（job 页 benchmarks 路径）：直接差分
       bRet = dailyReturns(bCloses);

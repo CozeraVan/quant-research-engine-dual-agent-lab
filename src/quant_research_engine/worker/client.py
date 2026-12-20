@@ -171,9 +171,10 @@ class CloudClient:
         parts.append(f"--{boundary}--\r\n".encode())
         body = b"".join(parts)
         req = urllib.request.Request(
-            f"{self.base_url.rstrip('/')}/api/worker/jobs/{job_id}/result/files?upload_token={upload_token}",
+            f"{self.base_url.rstrip('/')}/api/worker/jobs/{job_id}/result/files",
             data=body, method="POST",
             headers={"X-Worker-Token": self._token,
+                     "X-Upload-Token": upload_token,
                      "Content-Type": f"multipart/form-data; boundary={boundary}"},
         )
         try:

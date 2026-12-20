@@ -72,8 +72,21 @@ def make_qr_code_data_uri(code_url: str) -> str:
     return "data:image/svg+xml;base64," + base64.b64encode(buffer.getvalue()).decode()
 
 
+_PAYMENT_TABLES_READY: set[int] = set()
+
+
 def ensure_payment_tables(engine) -> None:
+    key = id(engine)
+    if key in _PAYMENT_TABLES_READY:
+        return
     with engine.begin() as conn:
+        required = conn.execute(text(
+            "SELECT count(*) FROM information_schema.tables WHERE table_name IN "
+            "('membership_orders','membership_entitlements','payment_events','refunds')"
+        )).scalar_one()
+        if required == 4:
+            _PAYMENT_TABLES_READY.add(key)
+            return
         conn.execute(text("""
             CREATE TABLE IF NOT EXISTS membership_orders (
                 id TEXT PRIMARY KEY,user_id BIGINT NOT NULL REFERENCES users(id),
@@ -112,6 +125,7 @@ def ensure_payment_tables(engine) -> None:
                 completed_at TIMESTAMPTZ)
         """))
         ensure_single_run_schema(conn)
+        _PAYMENT_TABLES_READY.add(key)
 
 
 def ensure_single_run_schema(conn) -> None:
@@ -207,9 +221,12 @@ def reconcile_native_orders(engine, client, *, limit: int = 100) -> dict[str, An
     return {"ok": True, "checked": len(orders), "recovered": recovered, "issues": issues}
 
 
-def fulfill_order(engine, order_id: str, uid: int | None = None) -> dict[str, Any] | None:
-    """支付成功后的幂等履约；真实回调与模拟渠道共用同一事务。"""
-    with engine.begin() as conn:
+def fulfill_order(engine, order_id: str, uid: int | None = None, *, connection=None) -> dict[str, Any] | None:
+    """支付成功后的幂等履约；可复用外层事务保证人工建单与发权益原子性。"""
+    from contextlib import nullcontext
+
+    context = nullcontext(connection) if connection is not None else engine.begin()
+    with context as conn:
         condition = "id=:id" + (" AND user_id=:uid" if uid is not None else "")
         params = {"id": order_id}
         if uid is not None:
@@ -221,9 +238,31 @@ def fulfill_order(engine, order_id: str, uid: int | None = None) -> dict[str, An
             return None
         if order["status"] == "fulfilled":
             return dict(order)
-        if order["status"] != "paid" and order["status"] != "pending":
+        if order["status"] not in {"paid", "pending"}:
             raise ValueError("订单当前不可履约")
         product = PRODUCTS[order["sku"]]
+        expiry = None
+        if order["sku"] != "single_full":
+            current = conn.execute(text(
+                "SELECT tier,member_expire_at FROM users WHERE id=:uid FOR UPDATE"
+            ), {"uid": order["user_id"]}).mappings().one()
+            ranks = {"member": 0, "paid": 1, "starter": 2, "advanced": 3, "diamond": 4}
+            active_paid = current["member_expire_at"] is not None and conn.execute(
+                text("SELECT :expiry > now()"), {"expiry": current["member_expire_at"]}
+            ).scalar_one()
+            if active_paid and ranks.get(current["tier"], 0) > ranks[product["tier"]]:
+                raise ValueError("当前高档会员尚未到期，不能购买低档会员覆盖")
+            expiry = conn.execute(text(
+                "SELECT (CASE WHEN :same_tier AND member_expire_at>now() "
+                "THEN member_expire_at ELSE now() END + make_interval(days=>:days)) "
+                "FROM users WHERE id=:uid"
+            ), {"same_tier": current["tier"] == product["tier"],
+                "days": product["days"], "uid": order["user_id"]}).scalar_one()
+            conn.execute(text(
+                "UPDATE users SET tier=:tier,member_since=CASE WHEN tier IN "
+                "('starter','advanced','diamond') AND member_expire_at>now() "
+                "THEN member_since ELSE now() END,member_expire_at=:expiry WHERE id=:uid"
+            ), {"tier": product["tier"], "expiry": expiry, "uid": order["user_id"]})
         conn.execute(text(
             "UPDATE membership_orders SET status='fulfilled',paid_at=COALESCE(paid_at,now()),"
             "fulfilled_at=now() WHERE id=:id"
@@ -232,16 +271,6 @@ def fulfill_order(engine, order_id: str, uid: int | None = None) -> dict[str, An
             "INSERT INTO payment_events (order_id,event_type) VALUES (:id,'paid'),(:id,'fulfilled') "
             "ON CONFLICT DO NOTHING"
         ), {"id": order_id})
-        expiry = None
-        if order["sku"] != "single_full":
-            conn.execute(text(
-                "UPDATE users SET tier=:tier,member_since=now(),member_expire_at="
-                "CASE WHEN member_expire_at>now() THEN member_expire_at ELSE now() END "
-                "+ make_interval(days=>:days) WHERE id=:uid"
-            ), {"tier": product["tier"], "days": product["days"], "uid": order["user_id"]})
-            expiry = conn.execute(text(
-                "SELECT member_expire_at FROM users WHERE id=:uid"
-            ), {"uid": order["user_id"]}).scalar_one()
         conn.execute(text(
             "INSERT INTO membership_entitlements (order_id,user_id,tier,starts_at,ends_at,status) "
             "VALUES (:id,:uid,:tier,now(),:expiry,'active') ON CONFLICT (order_id) DO NOTHING"
@@ -251,11 +280,20 @@ def fulfill_order(engine, order_id: str, uid: int | None = None) -> dict[str, An
         ), {"id": order_id}).mappings().one())
 
 
+def _reject_refund_after_usage(conn, order) -> bool:
+    if order["sku"] == "single_full":
+        return False
+    return conn.execute(text(
+        "SELECT 1 FROM jobs j JOIN membership_entitlements e ON e.order_id=:oid "
+        "WHERE j.user_id=:uid AND j.kind='full' AND j.created_at>=e.starts_at LIMIT 1"
+    ), {"oid": order["id"], "uid": order["user_id"]}).first() is not None
+
+
 def _revoke_entitlement_and_restore_membership(conn, order) -> None:
     """撤销本单后按其他仍有效的会员权益恢复，不错误截断续费订单。"""
     conn.execute(text(
         "UPDATE membership_entitlements SET status='revoked',revoked_at=now(),revoke_reason='refunded' "
-        "WHERE order_id=:id AND status='active'"
+        "WHERE order_id=:id AND status IN ('active','refund_pending')"
     ), {"id": order["id"]})
     if order["sku"] == "single_full":
         return
@@ -314,6 +352,9 @@ def register_payment_routes(app) -> None:
         order_id = "qre_" + secrets.token_urlsafe(18)
         from .wechat_native import NativeClient, NativeConfig
         native_config = NativeConfig.from_env()
+        if native_config is None and not app.config.get("SAAS_PAYMENT_SIMULATOR"):
+            return jsonify({"ok": False, "error": "支付渠道未配置，请使用人工收款履约",
+                            "code": "payment_channel_unavailable"}), 503
         channel = "native" if native_config is not None else "simulator"
         with engine.begin() as conn:
             conn.execute(text(
@@ -482,7 +523,9 @@ def register_payment_routes(app) -> None:
         ensure_payment_tables(engine)
         expire_due_orders(engine)
         with engine.begin() as conn:
-            order = load_order(conn, order_id, uid)
+            order = conn.execute(text(
+                "SELECT * FROM membership_orders WHERE id=:id AND user_id=:uid FOR UPDATE"
+            ), {"id": order_id, "uid": uid}).mappings().first()
             if order is None:
                 return jsonify({"ok": False, "error": "订单不存在"}), 404
             if order["status"] == "closed":
@@ -490,7 +533,8 @@ def register_payment_routes(app) -> None:
             if order["status"] != "pending":
                 return jsonify({"ok": False, "error": "仅待支付订单可关闭"}), 409
             conn.execute(text(
-                "UPDATE membership_orders SET status='closed',closed_at=now() WHERE id=:id"
+                "UPDATE membership_orders SET status='closed',closed_at=now() "
+                "WHERE id=:id AND status='pending'"
             ), {"id": order_id})
             conn.execute(text(
                 "INSERT INTO payment_events (order_id,event_type) VALUES (:id,'closed') ON CONFLICT DO NOTHING"
@@ -517,6 +561,112 @@ def register_payment_routes(app) -> None:
         order = fulfill_order(engine, order_id, uid)
         return jsonify({"ok": True, "order": order, "recovered": True})
 
+    @app.get("/api/saas/console/payments/orders")
+    def console_payment_orders():
+        from .app import _require_admin
+        engine = _engine()
+        _, denied = _require_admin(app, engine)
+        if denied is not None:
+            return denied
+        ensure_payment_tables(engine)
+        with engine.connect() as conn:
+            rows = conn.execute(text(
+                "SELECT o.*,u.phone,e.tier AS entitlement_tier,e.status AS entitlement_status "
+                "FROM membership_orders o JOIN users u ON u.id=o.user_id "
+                "LEFT JOIN membership_entitlements e ON e.order_id=o.id "
+                "ORDER BY o.created_at DESC LIMIT 100"
+            )).mappings().all()
+        return jsonify({"ok": True, "orders": [dict(row) for row in rows]})
+
+    @app.post("/api/saas/console/payments/manual")
+    def console_manual_payment():
+        from .app import _require_admin
+        engine = _engine()
+        admin_id, denied = _require_admin(app, engine)
+        if denied is not None:
+            return denied
+        ensure_payment_tables(engine)
+        payload = request.get_json(silent=True) or {}
+        product = PRODUCTS.get(str(payload.get("sku") or ""))
+        external_ref = str(payload.get("external_ref") or "").strip()
+        note = str(payload.get("note") or "").strip()[:1000]
+        try:
+            user_id = int(payload.get("user_id"))
+            paid_amount = int(payload.get("paid_amount_cents"))
+        except (TypeError, ValueError):
+            return jsonify({"ok": False, "error": "用户、金额参数无效"}), 400
+        if product is None or not external_ref or len(external_ref) > 128:
+            return jsonify({"ok": False, "error": "商品或收款参考号无效"}), 400
+        if paid_amount != product["price_cents"]:
+            return jsonify({"ok": False, "error": "实付金额必须与订单价格一致"}), 400
+        order_id = "qre_manual_" + secrets.token_urlsafe(18)
+        with engine.begin() as conn:
+            existing = conn.execute(text(
+                "SELECT * FROM membership_orders WHERE channel='manual' AND external_ref=:ref FOR UPDATE"
+            ), {"ref": external_ref}).mappings().first()
+            if existing is not None:
+                return jsonify({"ok": True, "order": dict(existing), "deduped": True})
+            user_exists = conn.execute(text("SELECT 1 FROM users WHERE id=:uid"), {"uid": user_id}).first()
+            if user_exists is None:
+                return jsonify({"ok": False, "error": "用户不存在"}), 404
+            conn.execute(text(
+                "INSERT INTO membership_orders (id,user_id,sku,price_cents,days,status,channel,"
+                "paid_at,confirmed_by,external_ref,paid_amount_cents,note) VALUES "
+                "(:id,:uid,:sku,:price,:days,'paid','manual',now(),:admin,:ref,:paid,:note)"
+            ), {"id": order_id, "uid": user_id, "sku": payload["sku"],
+                "price": product["price_cents"], "days": product["days"],
+                "admin": admin_id, "ref": external_ref, "paid": paid_amount, "note": note})
+            conn.execute(text(
+                "INSERT INTO payment_events (order_id,event_type,channel_event_id) "
+                "VALUES (:id,'manual_confirmed',:ref) ON CONFLICT DO NOTHING"
+            ), {"id": order_id, "ref": external_ref})
+            order = fulfill_order(engine, order_id, connection=conn)
+        return jsonify({"ok": True, "order": order}), 201
+
+    @app.post("/api/saas/console/payments/orders/<order_id>/refund")
+    def console_manual_refund(order_id: str):
+        from .app import _require_admin
+        engine = _engine()
+        admin_id, denied = _require_admin(app, engine)
+        if denied is not None:
+            return denied
+        ensure_payment_tables(engine)
+        note = str((request.get_json(silent=True) or {}).get("note") or "").strip()[:1000]
+        with engine.begin() as conn:
+            order = conn.execute(text(
+                "SELECT * FROM membership_orders WHERE id=:id AND channel='manual' FOR UPDATE"
+            ), {"id": order_id}).mappings().first()
+            if order is None:
+                return jsonify({"ok": False, "error": "人工订单不存在"}), 404
+            if order["status"] == "refunded":
+                return jsonify({"ok": True, "order": dict(order), "deduped": True})
+            if order["status"] != "fulfilled":
+                return jsonify({"ok": False, "error": "仅已履约订单可撤销"}), 409
+            entitlement = conn.execute(text(
+                "SELECT * FROM membership_entitlements WHERE order_id=:id FOR UPDATE"
+            ), {"id": order_id}).mappings().first()
+            if entitlement is not None and entitlement["status"] == "consumed":
+                return jsonify({"ok": False, "error": "权益已核销，不可撤销退款"}), 409
+            if _reject_refund_after_usage(conn, order):
+                return jsonify({"ok": False, "error": "会员权益已用于正式回测，不可撤销退款"}), 409
+            refund_id = "qre_manual_refund_" + secrets.token_urlsafe(16)
+            conn.execute(text(
+                "INSERT INTO refunds (id,order_id,amount_cents,status,reason,completed_at) "
+                "VALUES (:id,:oid,:amount,'SUCCESS',:note,now())"
+            ), {"id": refund_id, "oid": order_id, "amount": order["price_cents"],
+                "note": note or "管理员人工退款/撤销"})
+            conn.execute(text(
+                "UPDATE membership_orders SET status='refunded',refunded_by=:admin,refund_note=:note WHERE id=:id"
+            ), {"admin": admin_id, "note": note, "id": order_id})
+            conn.execute(text(
+                "INSERT INTO payment_events (order_id,event_type) VALUES (:id,'manual_refunded') "
+                "ON CONFLICT DO NOTHING"
+            ), {"id": order_id})
+            _revoke_entitlement_and_restore_membership(conn, order)
+            order = conn.execute(text("SELECT * FROM membership_orders WHERE id=:id"),
+                                 {"id": order_id}).mappings().one()
+        return jsonify({"ok": True, "order": dict(order)})
+
     @app.post("/api/saas/console/payments/reconcile")
     def reconcile_payments():
         from .app import _require_admin
@@ -540,7 +690,9 @@ def register_payment_routes(app) -> None:
             return jsonify({"ok": False, "error": "未登录"}), 401
         ensure_payment_tables(engine)
         with engine.begin() as conn:
-            order = load_order(conn, order_id, uid)
+            order = conn.execute(text(
+                "SELECT * FROM membership_orders WHERE id=:id AND user_id=:uid FOR UPDATE"
+            ), {"id": order_id, "uid": uid}).mappings().first()
             if order is None:
                 return jsonify({"ok": False, "error": "订单不存在"}), 404
             entitlement = conn.execute(text(
@@ -581,26 +733,37 @@ def register_payment_routes(app) -> None:
             return jsonify({"ok": False, "error": "支付渠道未配置"}), 404
         ensure_payment_tables(engine)
         with engine.begin() as conn:
-            order = load_order(conn, order_id, uid)
+            order = conn.execute(text(
+                "SELECT * FROM membership_orders WHERE id=:id AND user_id=:uid FOR UPDATE"
+            ), {"id": order_id, "uid": uid}).mappings().first()
             if order is None:
                 return jsonify({"ok": False, "error": "订单不存在"}), 404
             if order["status"] == "refunded":
                 return jsonify({"ok": True, "order": dict(order), "deduped": True})
             if order["channel"] != "native":
                 return jsonify({"ok": False, "error": "模拟订单请使用模拟退款"}), 409
-            if order["status"] != "fulfilled":
+            if order["status"] not in {"fulfilled", "refund_pending"}:
                 return jsonify({"ok": False, "error": "仅已生效订单可退款"}), 409
-            entitlement_status = conn.execute(text(
-                "SELECT status FROM membership_entitlements WHERE order_id=:id"
-            ), {"id": order_id}).scalar_one_or_none()
-            if order["sku"] == "single_full" and entitlement_status == "consumed":
+            entitlement = conn.execute(text(
+                "SELECT * FROM membership_entitlements WHERE order_id=:id FOR UPDATE"
+            ), {"id": order_id}).mappings().first()
+            if order["sku"] == "single_full" and entitlement and entitlement["status"] == "consumed":
                 return jsonify({"ok": False, "error": "单次回测权益已使用，不可退款"}), 409
+            if _reject_refund_after_usage(conn, order):
+                return jsonify({"ok": False, "error": "会员权益已用于正式回测，不可全额退款"}), 409
             existing = conn.execute(text(
-                "SELECT * FROM refunds WHERE order_id=:id"
+                "SELECT * FROM refunds WHERE order_id=:id FOR UPDATE"
             ), {"id": order_id}).mappings().first()
             if existing is not None and existing["status"] != "ERROR":
                 return jsonify({"ok": True, "order": dict(order), "refund": dict(existing)})
             refund_id = existing["id"] if existing is not None else "qre_refund_" + secrets.token_urlsafe(18)
+            conn.execute(text(
+                "UPDATE membership_orders SET status='refund_pending' WHERE id=:id"
+            ), {"id": order_id})
+            conn.execute(text(
+                "UPDATE membership_entitlements SET status='refund_pending' "
+                "WHERE order_id=:id AND status='active'"
+            ), {"id": order_id})
             if existing is None:
                 conn.execute(text(
                     "INSERT INTO refunds (id,order_id,amount_cents,status,reason) "
@@ -615,6 +778,10 @@ def register_payment_routes(app) -> None:
             # 渠道结果未知：保留同一 out_refund_no 供安全重试，订单权益不变。
             with engine.begin() as conn:
                 conn.execute(text("UPDATE refunds SET status='ERROR' WHERE id=:id"), {"id": refund_id})
+                conn.execute(text("UPDATE membership_orders SET status='fulfilled' "
+                                  "WHERE id=:id AND status='refund_pending'"), {"id": order_id})
+                conn.execute(text("UPDATE membership_entitlements SET status='active' "
+                                  "WHERE order_id=:id AND status='refund_pending'"), {"id": order_id})
             _record_reconciliation_issue(engine, order_id, "refund_request_error")
             return jsonify({"ok": False, "error": "退款渠道申请失败，请稍后查询或联系管理员"}), 502
         with engine.begin() as conn:
@@ -686,7 +853,9 @@ def register_payment_routes(app) -> None:
             return jsonify({"ok": False, "error": "未登录"}), 401
         ensure_payment_tables(engine)
         with engine.begin() as conn:
-            order = load_order(conn, order_id, uid)
+            order = conn.execute(text(
+                "SELECT * FROM membership_orders WHERE id=:id AND user_id=:uid FOR UPDATE"
+            ), {"id": order_id, "uid": uid}).mappings().first()
             if order is None:
                 return jsonify({"ok": False, "error": "订单不存在"}), 404
             if order["status"] == "refunded":
@@ -694,10 +863,12 @@ def register_payment_routes(app) -> None:
             if order["status"] != "fulfilled":
                 return jsonify({"ok": False, "error": "仅已生效订单可退款"}), 409
             entitlement_status = conn.execute(text(
-                "SELECT status FROM membership_entitlements WHERE order_id=:id"
+                "SELECT status FROM membership_entitlements WHERE order_id=:id FOR UPDATE"
             ), {"id": order_id}).scalar_one_or_none()
             if order["sku"] == "single_full" and entitlement_status == "consumed":
                 return jsonify({"ok": False, "error": "单次回测权益已使用，不可退款"}), 409
+            if _reject_refund_after_usage(conn, order):
+                return jsonify({"ok": False, "error": "会员权益已用于正式回测，不可全额退款"}), 409
             conn.execute(text("UPDATE membership_orders SET status='refunded' WHERE id=:id"), {"id": order_id})
             conn.execute(text("INSERT INTO payment_events (order_id,event_type) VALUES (:id,'refunded') ON CONFLICT DO NOTHING"), {"id": order_id})
             _revoke_entitlement_and_restore_membership(conn, order)

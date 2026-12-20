@@ -318,12 +318,13 @@ class TestMembershipEndpoint:
         token, uid = reg["token"], reg["user"]["id"]
         created = client.post("/api/saas/jobs", headers=_bearer(token), json={
             "yaml": "signal:\n  entry: 'true'\n", "kind": "full",
-            "name": "t", "params": {"cash": 1000000, "start": "2025-01-01", "end": "2025-12-31"}})
+            "name": "t", "params": {"cash": 1000000, "codes": ["000001.SZ"],
+                                    "start": "2025-01-01", "end": "2025-12-31"}})
         assert created.status_code == 200, created.get_json()
         # smoke 不占全量配额
         smoke = client.post("/api/saas/jobs", headers=_bearer(token), json={
             "yaml": "signal:\n  entry: 'true'\n", "kind": "smoke",
-            "name": "t2", "params": {"cash": 1000000}})
+            "name": "t2", "params": {"cash": 1000000, "codes": ["000001.SZ"]}})
         assert smoke.status_code == 200
         # 一条启用的监控
         sid = _sql(saas_db, "INSERT INTO strategies (user_id, name, yaml) "

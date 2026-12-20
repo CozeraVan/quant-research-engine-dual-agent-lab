@@ -147,7 +147,7 @@ def _store(db_url: str | None = None):
     from quant_research_engine.data.settings import DatabaseSettings
     from quant_research_engine.data.postgres import PostgresDataStore
 
-    settings = DatabaseSettings(market_db_url=db_url) if db_url else DatabaseSettings.from_env()
+    settings = DatabaseSettings.from_env(market_db_url=db_url)
     store = PostgresDataStore(settings)
     store.ping()
     return store

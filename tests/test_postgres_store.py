@@ -974,3 +974,42 @@ def test_daily_basic_snapshot_uses_lateral_index_lookup_for_codes(monkeypatch):
     assert "ORDER BY db.trade_date DESC LIMIT 1" in sql
     assert "GROUP BY ts_code" not in sql
     assert captured["params"] == {"ts_code_0": "000001.SZ"}
+
+
+def test_factor_schema_defaults_to_existing_factors(monkeypatch):
+    monkeypatch.setenv("QRE_MARKET_DB_URL", "postgresql+psycopg:///tushare_data")
+    monkeypatch.delenv("QRE_FACTOR_TABLE_SCHEMA", raising=False)
+
+    settings = DatabaseSettings.from_env()
+
+    assert settings.factor_table_schema == "factors"
+
+
+def test_factor_schema_override_is_explicit_and_validated(monkeypatch):
+    monkeypatch.setenv("QRE_MARKET_DB_URL", "postgresql+psycopg:///tushare_data")
+    monkeypatch.setenv("QRE_FACTOR_TABLE_SCHEMA", "backtest_store")
+    assert DatabaseSettings.from_env().factor_table_schema == "backtest_store"
+
+    monkeypatch.setenv("QRE_FACTOR_TABLE_SCHEMA", "factors;drop")
+    with pytest.raises(ValueError, match="factor_table_schema"):
+        DatabaseSettings.from_env()
+
+
+def test_factor_history_uses_explicit_schema_override(monkeypatch):
+    captured = {}
+
+    def fake_read_sql_query(*, sql, con, params):
+        captured["sql"] = str(sql)
+        return pd.DataFrame({"ts_code": ["000001.SZ"], "trade_date": ["2026-01-05"], "macd": [1.0]})
+
+    monkeypatch.setattr(pd, "read_sql_query", fake_read_sql_query)
+    store = PostgresDataStore(DatabaseSettings(
+        market_db_url="postgresql+psycopg://user:pass@localhost/db",
+        factor_table_schema="backtest_store",
+    ))
+    from quant_research_engine.data.catalog import FactorFieldRequest
+    request = FactorFieldRequest.from_target("dif", "factors.stock_daily_momentum_close.macd_12_26_9")
+    store.load_factor_history(["000001.SZ"], [request], date(2026, 1, 1), date(2026, 1, 31))
+
+    assert "FROM backtest_store.stock_daily_momentum_close" in captured["sql"]
+    assert "FROM factors.stock_daily_momentum_close" not in captured["sql"]

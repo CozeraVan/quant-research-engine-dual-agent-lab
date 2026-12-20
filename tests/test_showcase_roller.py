@@ -436,7 +436,7 @@ class TestParams:
 # ---------------------------------------------------------------------------
 
 E2E_ENABLED = os.environ.get("QRE_SHOWCASE_ROLLER_E2E") == "1"
-E2E_DB_URL = "postgresql+psycopg://van:211589@127.0.0.1:5432/tushare_data"
+E2E_DB_URL = os.environ.get("QRE_SHOWCASE_ROLLER_DB_URL", "postgresql+psycopg:///tushare_data")
 E2E_CODES = ["000001.SZ", "600519.SH", "000002.SZ", "300750.SZ", "000063.SZ"]
 BASELINE_YAML = Path("/home/van/qre-outputs/gui-console/runs/20261121T155135222010/strategy.yaml")
 

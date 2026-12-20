@@ -254,7 +254,7 @@ class TestServerResultFilesMeta:
     def _create(self, client):
         resp = client.post("/api/saas/jobs", json={
             "yaml": "experiment:\n  name: t\ndata:\n  market_fields: [close]\nsignal:\n  entry: close > 0\n",
-            "kind": "full", "params": {"start": "2026-01-01", "end": "2026-03-01"},
+            "kind": "full", "params": {"codes": ["000001.SZ"], "start": "2026-01-01", "end": "2026-03-01"},
         }, headers={"X-User-Id": "1"})
         return resp.get_json()["job_id"]
 

@@ -40,7 +40,22 @@ CREATE TABLE IF NOT EXISTS sms_codes (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ALTER TABLE sms_codes ADD COLUMN IF NOT EXISTS channel TEXT NOT NULL DEFAULT 'sms';
+ALTER TABLE sms_codes ADD COLUMN IF NOT EXISTS failed_attempts INT NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS idx_sms_codes_phone ON sms_codes (phone, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS sms_rate_limits (
+    key          TEXT PRIMARY KEY,
+    window_start TIMESTAMPTZ NOT NULL,
+    hits         INT NOT NULL DEFAULT 0,
+    updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS oidc_states (
+    state       TEXT PRIMARY KEY,
+    provider    TEXT NOT NULL,
+    expires_at  TIMESTAMPTZ NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 
 -- 策略：NL 原文 + 编译后 YAML（纠错/人工修改后的最终版）
 CREATE TABLE IF NOT EXISTS strategies (
@@ -709,6 +724,14 @@ CREATE TABLE IF NOT EXISTS membership_orders (
 );
 ALTER TABLE membership_orders ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
 ALTER TABLE membership_orders ADD COLUMN IF NOT EXISTS closed_at TIMESTAMPTZ;
+ALTER TABLE membership_orders ADD COLUMN IF NOT EXISTS confirmed_by BIGINT REFERENCES users(id);
+ALTER TABLE membership_orders ADD COLUMN IF NOT EXISTS external_ref TEXT;
+ALTER TABLE membership_orders ADD COLUMN IF NOT EXISTS paid_amount_cents INT;
+ALTER TABLE membership_orders ADD COLUMN IF NOT EXISTS note TEXT;
+ALTER TABLE membership_orders ADD COLUMN IF NOT EXISTS refunded_by BIGINT REFERENCES users(id);
+ALTER TABLE membership_orders ADD COLUMN IF NOT EXISTS refund_note TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_membership_orders_manual_ref
+    ON membership_orders(external_ref) WHERE channel='manual' AND external_ref IS NOT NULL;
 CREATE TABLE IF NOT EXISTS payment_events (
     id BIGSERIAL PRIMARY KEY,order_id TEXT NOT NULL REFERENCES membership_orders(id),
     event_type TEXT NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT now(),

@@ -1,3 +1,15 @@
+2026-12-21 Round 2 精准返修完成：SMS跨窗口CASE重置修复永久429；Agent API缺省fail-closed；shift/pct_change/diff位置与periods参数静态非负校验；前端sl/tp/ts零值过滤对齐。真实PG回拨窗口测试通过，A+D=32 passed，指定四文件=113 passed。内测继续禁用raw并锁qfq，未改生产数据/真实支付/全量回测，未commit/push。
+
+2026-12-20 付费内测 Round 1 四批修复已部署：55号§5全部完成并逐项留证。A=15、B=73、C=129、D=152 passed，JS/静默与四批=89 passed/14 skipped；原33个失败用例所在9文件复跑214 passed；最终全量4121 passed/38 skipped/0 failed（600.70s）。公网healthz/new=200，Agent API=404，支付/Native关闭；9090人工收款工作台可用，worker=qfq+backtest_store、轻槽1、timer=18:10。未真实支付、未跑全市场回测、未commit/push，待Round 2。
+
+2026-12-16 股票序生产化同步完成：`data/symbol_store.py`与`scripts/sync_symbol_store.py`支持单日/样本同步、幂等重跑、行数对账和最新日fail-closed水位。50项相关测试通过；真实2股样本不推进水位，全日11数据集同步后current，12-16全字段逐值差异0。证据`.tmp/symbol-store-sync-smoke-audit.json`。代码已部署但开关未开，回滚`/tmp/qre-deploy-20261216T132900Z.bak`；未commit/push。
+
+2026-12-17 新引擎稳定性补全：审计发现8张公开因子表漏接后已实际回退worker；补建与全历史逐值审计全0，新增目录覆盖守卫。多因子止盈止损和Alpha191五股逐值通过，19数据集水位current，worker已恢复副本且timer active。最终4081 passed/38 skipped、0 failed（821.93s）；ECS回滚`/tmp/qre-deploy-20261217T061849Z.bak`。
+
+2026-12-17 股票序副本生产化完成：全历史LOGGED 11表约1.52亿行，逐行逐列mismatch=0；正式开关全市场5201股825.920s，相对历史11.47倍。raw生产口径两股逐值通过；最终4080 passed/38 skipped。worker已启用backtest_store，日更timer active且手动同步11数据集current。回滚`/etc/qre-saas-worker.env.bak-symbol-store-20261217`；ECS代码同步回滚`/tmp/qre-deploy-20261216T214911Z.bak`。本轮新增代码未commit/push。
+
+2026-12-16 性能提交`3835052`已push。生产化第一段完成：`QRE_FACTOR_TABLE_SCHEMA`显式schema映射，缺省factors不变，非法值fail-closed；47项数据层测试通过。代码已部署ECS但未开启开关，回滚`/tmp/qre-deploy-20261216T092203Z.bak`。合同`change_requests/CR-2026-12-16_symbol_store_production.md`；日更同步和水位门禁待做。
+
 2026-12-16 回测性能专项验收通过：股票序普通表全市场5201股815.115s，历史基线提速11.624倍；当前simulator/vectorized对账5201 summary、1,868,713订单、934,098交易、13,899,971净值行全通过。详见52号文档；实验未部署，生产化待做。
 
 2026-12-16 提交基线：付费内测+冒烟用户确认已提交并push `fb9e9a4`；仅纳入本轮功能/测试/文档，性能实验与运行文件未纳入。本文同功能旧条目的“未commit/push”为提交前过程记录。

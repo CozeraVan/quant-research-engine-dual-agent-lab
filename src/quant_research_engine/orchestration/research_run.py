@@ -159,7 +159,7 @@ def _run_request_payload(
 
 
 def _build_db_store(db_url: str | None = None) -> PostgresDataStore:
-    settings = DatabaseSettings(market_db_url=db_url) if db_url else DatabaseSettings.from_env()
+    settings = DatabaseSettings.from_env(market_db_url=db_url)
     store = PostgresDataStore(settings)
     store.ping()
     return store

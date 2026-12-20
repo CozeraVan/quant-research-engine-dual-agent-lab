@@ -199,7 +199,7 @@ def test_job_page_contains_review_actions():
     text = Path("src/quant_research_engine/gui/saas/templates/job.html").read_text()
     for marker in (
         'id="smoke-review-card"', 'id="btn-smoke-approve"', 'id="btn-smoke-reject"',
-        '确认买卖点符合预期', 'function reviewSmoke', '下方收益曲线',
+        '确认策略逻辑与参数符合预期', 'function reviewSmoke', '下方收益曲线',
         '/smoke-review', 'full_job_id',
     ):
         assert marker in text

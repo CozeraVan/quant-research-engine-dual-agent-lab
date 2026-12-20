@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import inspect
 import os
 from datetime import date
 
@@ -38,6 +39,14 @@ class ResearchFrameAssembler:
             fields=market_fields,
         )
         frame = bars
+        if ts_codes is None and not frame.empty:
+            trusted = filter_untrusted_symbols(frame["ts_code"].dropna().astype(str).unique().tolist(), load_start=start)
+            frame = frame[frame["ts_code"].isin(trusted)].copy()
+            frame = frame[~frame["ts_code"].astype(str).str.match(r"920\d*\.BJ$")].copy()
+        price_columns = [column for column in ("open", "close") if column in frame.columns]
+        if price_columns and not frame.empty:
+            valid_prices = frame[price_columns].apply(pd.to_numeric, errors="coerce").gt(0).all(axis=1)
+            frame = frame[valid_prices].copy()
         if factor_fields:
             factors = self.store.load_factor_history(
                 ts_codes=ts_codes,
@@ -49,8 +58,12 @@ class ResearchFrameAssembler:
             # 不得删除 K 线并让基准起止点随策略因子覆盖变化。
             frame = frame.merge(factors, on=["ts_code", "trade_date"], how="left")
         if include_metadata:
-            metadata = self.store.load_security_metadata(ts_codes=ts_codes, as_of=metadata_as_of)
-            frame = frame.merge(metadata, on="ts_code", how="left")
+            metadata_kwargs = {"ts_codes": ts_codes, "as_of": metadata_as_of}
+            if "point_in_time" in inspect.signature(self.store.load_security_metadata).parameters:
+                metadata_kwargs["point_in_time"] = True
+            metadata = self.store.load_security_metadata(**metadata_kwargs)
+            merge_keys = ["ts_code", "trade_date"] if "trade_date" in metadata.columns else ["ts_code"]
+            frame = frame.merge(metadata, on=merge_keys, how="left")
         if benchmark_table and benchmark_code:
             benchmark_bars = self.store.load_benchmark_bars(
                 table_name=benchmark_table,

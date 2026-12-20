@@ -345,7 +345,7 @@ def _default_column_lookup(db_url: str | None = None) -> Callable[[str], set[str
         from quant_research_engine.data.postgres import PostgresDataStore
         from quant_research_engine.strategies.factor_request_queue import make_schema_column_lookup
 
-        settings = DatabaseSettings(market_db_url=db_url) if db_url else DatabaseSettings.from_env()
+        settings = DatabaseSettings.from_env(market_db_url=db_url)
         store = PostgresDataStore(settings)
         store.ping()
         return make_schema_column_lookup(store)

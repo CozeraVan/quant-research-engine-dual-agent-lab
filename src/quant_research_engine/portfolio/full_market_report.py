@@ -238,6 +238,8 @@ def is_ratio_column(name: str, series: pd.Series | None = None) -> bool:
     fractional value.
     """
     lower = str(name).lower()
+    if "sharpe" in lower:
+        return False  # Sharpe 是风险调整倍数，不是百分比
     if not any(token in lower for token in _RATIO_NAME_EXCLUDES):
         if any(token in lower for token in _RATIO_NAME_TOKENS):
             return True
@@ -663,7 +665,7 @@ def build_symbol_performance(
             if win_rate is not None and trade_count > 0:
                 expectancy = float(win_rate) * avg_win - (1.0 - float(win_rate)) * abs(avg_loss)
             open_trades = od[(od["symbol"] == symbol) & (od.get("reason") == "entry_exit")] if not od.empty else pd.DataFrame()
-            open_trade_count = len(open_trades) - (2 * trade_count) if not open_trades.empty else None
+            open_trade_count = len(open_trades) - (2 * trade_count) if not open_trades.empty else 0
             rows.append({
                 "symbol": str(symbol),
                 "board": None,
@@ -705,7 +707,7 @@ def build_symbol_performance(
             orders_df = getattr(single_result, "orders", None)
             trade_count = record.get("trade_count")
             win_rate = record.get("win_rate")
-            net_profit = record.get("net_profit", record.get("total_return"))
+            net_profit = record.get("net_profit")
 
             win_count = loss_count = None
             gross_profit = gross_loss = profit_factor = None
@@ -735,12 +737,14 @@ def build_symbol_performance(
                 if mean_equity > 0:
                     turnover = float(orders_df["notional"].sum() / mean_equity)
 
-            expectancy = None
-            if win_rate is not None and trade_count is not None and trade_count > 0:
+            expectancy = _safe_float(record.get("expectancy"))
+            if expectancy is None and win_rate is not None and trade_count is not None and trade_count > 0:
                 avg_win = _safe_float(record.get("avg_win", 0.0))
                 avg_loss = _safe_float(record.get("avg_loss", 0.0))
                 if avg_win is not None and avg_loss is not None:
                     expectancy = float(win_rate) * avg_win - (1.0 - float(win_rate)) * abs(avg_loss)
+            if expectancy is None and net_profit is not None and trade_count:
+                expectancy = float(net_profit) / int(trade_count)
 
             rows.append({
                 "symbol": symbol,
@@ -1015,8 +1019,8 @@ def build_strategy_performance(
             sym_pnl = rt.groupby("symbol")["net_pnl"].sum().dropna().sort_values()
             sym_pnl = sym_pnl[sym_pnl != 0]
             if not sym_pnl.empty:
-                worst_symbols = [{"symbol": str(k), "total_return": _json_ready(v)} for k, v in sym_pnl.head(3).items()]
-                best_symbols = [{"symbol": str(k), "total_return": _json_ready(v)} for k, v in sym_pnl.tail(3).items()][::-1]
+                worst_symbols = [{"symbol": str(k), "net_profit": _json_ready(v)} for k, v in sym_pnl.head(3).items()]
+                best_symbols = [{"symbol": str(k), "net_profit": _json_ready(v)} for k, v in sym_pnl.tail(3).items()][::-1]
 
         return {
             "run_id": run_id,

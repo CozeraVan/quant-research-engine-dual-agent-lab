@@ -1055,8 +1055,8 @@ class TestTiersD1D2:
                 _text("INSERT INTO strategies (user_id, name, yaml) VALUES (NULL, 'g', 'y') RETURNING id")
             ).scalar_one()
             jid = conn.execute(
-                _text("INSERT INTO jobs (user_id, strategy_id, kind, guest_key, created_at) "
-                      "VALUES (NULL, :sid, 'full', 'k1', now() - interval '1 day') RETURNING id"),
+                _text("INSERT INTO jobs (user_id, strategy_id, kind, guest_key, created_at, status) "
+                      "VALUES (NULL, :sid, 'full', 'k1', now() - interval '1 day', 'completed') RETURNING id"),
                 {"sid": sid},
             ).scalar_one()
             conn.execute(
@@ -1925,7 +1925,7 @@ def test_nl_text_cannot_override_random_or_member_scope_limits(client, app):
     response = client.post('/api/saas/jobs', json={**base, 'params': {
         'random_n': 2001, 'start': '2020-01-01', 'end': '2025-01-01'}},
         headers={'X-User-Id': '1'})
-    assert response.status_code == 403
+    assert response.status_code == 400
     assert '2000' in response.get_json()['error']
     with engine.begin() as conn:
         conn.execute(text("UPDATE users SET tier='member' WHERE id=1"))
@@ -1942,7 +1942,7 @@ def test_global_random_cap_applies_to_guest_too(client):
         'yaml': "signal:\n  entry: 'true'\n", 'kind': 'full',
         'params': {'random_n': 2001, 'start': '2020-01-01', 'end': '2025-01-01'},
     })
-    assert response.status_code == 403
+    assert response.status_code == 400
     assert '2000' in response.get_json()['error']
 
 

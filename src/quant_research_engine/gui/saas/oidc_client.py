@@ -145,24 +145,44 @@ def build_authorize_url(app: Any, provider: str, state: str) -> str:
 
 def new_state(app: Any, provider: str) -> str:
     import secrets
+    from sqlalchemy import text
 
     state = secrets.token_urlsafe(24)
-    store = app.extensions.setdefault("oidc_states", {})
-    now = time.time()
-    expired = [k for k, (_, ts) in store.items() if now - ts > STATE_TTL_SECONDS]
-    for k in expired:
-        store.pop(k, None)
-    store[state] = (provider, now)
+    if app.config.get("TESTING") and app.extensions.get("saas_engine") is None:
+        app.extensions.setdefault("oidc_states", {})[state] = (provider, time.time())
+        return state
+    engine = app.extensions.get("saas_engine")
+    if engine is None:
+        from quant_research_engine.gui.saas.app import _get_engine
+        engine = _get_engine(app)
+    with engine.begin() as conn:
+        conn.execute(text("DELETE FROM oidc_states WHERE expires_at <= now()"), {})
+        conn.execute(
+            text("INSERT INTO oidc_states (state, provider, expires_at) "
+                 "VALUES (:state, :provider, now() + make_interval(secs => :ttl))"),
+            {"state": state, "provider": provider, "ttl": STATE_TTL_SECONDS},
+        )
     return state
 
 
 def pop_state(app: Any, provider: str, state: str) -> bool:
-    store = app.extensions.setdefault("oidc_states", {})
-    item = store.pop(state, None)
-    if item is None:
+    from sqlalchemy import text
+
+    if not state:
         return False
-    owner, ts = item
-    return owner == provider and time.time() - ts <= STATE_TTL_SECONDS
+    if app.config.get("TESTING") and app.extensions.get("saas_engine") is None:
+        item = app.extensions.setdefault("oidc_states", {}).pop(state, None)
+        return bool(item and item[0] == provider and time.time() - item[1] <= STATE_TTL_SECONDS)
+    engine = app.extensions.get("saas_engine")
+    if engine is None:
+        from quant_research_engine.gui.saas.app import _get_engine
+        engine = _get_engine(app)
+    with engine.begin() as conn:
+        row = conn.execute(
+            text("DELETE FROM oidc_states WHERE state = :state AND expires_at > now() "
+                 "RETURNING provider"), {"state": state},
+        ).mappings().first()
+    return row is not None and row["provider"] == provider
 
 
 def _jwks(app: Any, provider: str, *, force_refresh: bool = False) -> dict:
