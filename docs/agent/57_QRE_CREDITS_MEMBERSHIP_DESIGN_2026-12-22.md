@@ -154,7 +154,7 @@ RC_base = round_to_100(1,000,000 × S / 8205.775)
 - **权限防绕过**：客户端提交的`quote_rc`无效，NL文本指定股票数无效；一切报价由服务端从规范化params和当前引擎配置计算。买加油包不会解除会员factor_fields、max_codes或max_days限制。
 
 
-> **M0落地实现注记（2026-12-22）**：用户批准先做测量与展示、套餐价格与额度暂缓。首版采用单表`job_resource_metrics`（PK=`job_id`）保存最新一份原始快照+服务端重算的`rc_value`，不新建`jobs.resource_live`热列与`job_resource_samples`曲线表（避免高频心跳写`jobs`热行；累计RC折线延后）。心跳只在UPDATE jobs租约匹配成功后写表，且要求`seq >= 已存seq`；非`final`行才允许live覆盖，`state='final'`由`api_result_meta`写入（重复meta已在状态机层幂等no-op），迟到心跳无法降级终态。`TR`在终态由服务端以`summary.total_trade_count`覆盖客户端值，忽略客户端上传的任何`rc`字段。M0只展示1.0倍原始资源RC并统一标“模拟未扣费”，未启用夜间0.8折算、未做扣费账本；提交前`quoted`预估卡延后到价格确定后再做。
+> **M0落地实现注记（2026-12-22）**：用户批准先做测量与展示、套餐价格与额度暂缓。首版采用单表`job_resource_metrics`（PK=`job_id`）保存最新一份原始快照+服务端重算的`rc_value`，不新建`jobs.resource_live`热列与`job_resource_samples`曲线表（避免高频心跳写`jobs`热行；累计RC折线延后）。心跳只在UPDATE jobs租约匹配成功后写表，且要求`seq >= 已存seq`；非`final`行才允许live覆盖，`state='final'`由`api_result_meta`写入（重复meta已在状态机层幂等no-op），迟到心跳无法降级终态。`TR`在终态由服务端以`summary.total_trade_count`覆盖客户端值，忽略客户端上传的任何`rc`字段。M0只展示1.0倍原始资源RC并统一标“模拟未扣费”，未启用夜间0.8折算、未做扣费账本。**提交前`quoted`预估卡已于2026-12-22（A1）落地**：`rc_pricing.estimate_rc_quote`纯函数+无状态`POST /api/saas/estimate-rc`，在`new.html`运行卡与`job.html`冒烟「全量前确认」卡（按`smoke_reviews.full_params`真实全量参数）展示中位预估与宽区间及`sfu_ratio`（折合历史中位全量次数），全部标模拟未扣费；区间下限/上限同时触及5,000档时页面只显示单值。
 
 ## 8A. 单次任务RC监测与显示方案（2026-12-22补充；价格暂缓思考，先把测量与呈现做对）
 

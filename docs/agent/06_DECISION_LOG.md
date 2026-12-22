@@ -1732,3 +1732,8 @@ No open questions remain.
 - **决策2（不可变绑定版本与轻任务）**：新增`strategy_nav_trackings`与`strategy_nav_tracking_daily`两表。每次换绑不同策略或基线递增`binding_version`并锁定基线`input_snapshot`中的YAML与`base_params`（自然月换绑上限4次，暂停/恢复不耗次数）；在途job携带版本号，旧版本回传服务端标completed但丢弃写库，防竞态污染。任务以`kind='nav_tracking'`、`weight_class='light'`、`quota_pool='nav_track'`走轻槽，Worker增量推进结果经meta确认后才原子替换本地正式状态文件。
 - **决策3（权限同源）**：`tier_policies`新增`max_nav_trackings`列，`membership.py`的`TIER_POLICY_DEFAULTS`/`POLICY_INT_KEYS`为唯一默认与归一来源，执行侧`_get_policy`与9090权限页共用（R-ADMIN-001）；注意槽位`0=无槽位`（与标的/区间的`0=不限`不同）。
 - **决策4（M0只读RC）**：RC公式`S=T*max(1,M/6)+5*IO+0.001*TR`，`S_ref=8205.775`对应`1,000,000 RC`、最低5,000 RC、按100就近取整。遥测只在Worker父进程采集（`ResourceTracker`按`(pid,starttime)`累计`read_bytes`、同刻RSS求和取峰值），心跳与meta只传原始指标；SaaS用`job_resource_metrics`单表存最新快照并由服务端重算RC（`seq`单调防旧、`final`不被迟到心跳降级、终态`TR`取`summary.total_trade_count`）。M0只做模拟展示（1.0倍不套夜间折扣），绝不扣费，且仅本人登录在`api_get_job`可见。
+
+## 2026-12-22 A1/A2：提交前RC预估与降级超槽自动收敛
+
+- A1 `quoted` 预估采用透明模型 `T=30+795.92w`（w=1锚定新引擎全量825.92s）、TR=113672w、IO=40w、M=w^0.25平滑锚定6.38GB，给中位与宽区间以及未截断`sfu_ratio=s/S_ref`；无状态端点不写库不扣费，冒烟确认必须按`smoke_reviews.full_params`而非冒烟小样本参数估算。
+- A2 超槽收敛策略固定为「保留最新开启（created_at DESC,id DESC）的前limit条active」，超出自动暂停并写`pause_reason='tier_slot_limit'`、取消其queued任务但完整保留历史；在列表读、创建/恢复和`refresh-all`入队前统一收敛，避免不登录用户持续占用日更算力。admin不受限。

@@ -139,3 +139,64 @@ def load_resource_for_api(conn: Any, job_id: int) -> dict[str, Any] | None:
         "updated_at": row["updated_at"].isoformat() if row["updated_at"] else None,
         "pricing_version": PRICING_VERSION, "billing": "simulation_not_charged",
     }
+
+def estimate_rc_quote(params: Any) -> dict[str, Any]:
+    """A1 提交前资源预估（纯函数、无状态、不扣费）：以新引擎全量锚点线性折算宽区间。"""
+    from datetime import date
+
+    if not isinstance(params, dict):
+        params = {}
+    raw_codes = params.get("codes")
+    if isinstance(raw_codes, str):
+        codes_list = [c.strip() for c in raw_codes.split(",") if c.strip()]
+    elif isinstance(raw_codes, (list, tuple)):
+        codes_list = [str(c) for c in raw_codes if str(c).strip()]
+    else:
+        codes_list = []
+    stocks_estimated = False
+    if codes_list:
+        n_stocks = len(codes_list)
+    elif isinstance(params.get("random_n"), (int, float)) and int(params.get("random_n")) > 0:
+        n_stocks = int(params["random_n"])
+        stocks_estimated = True
+    else:
+        # 未显式给 codes（全市场/板块 universe）：不查库、用历史中位全量只数参考并显式标注
+        n_stocks = 5201
+        stocks_estimated = True
+    n_stocks_clamped = max(1, min(20000, n_stocks))
+
+    days_est = 6507
+    days_estimated = True
+    try:
+        sd = date.fromisoformat(str(params.get("start"))[:10])
+        ed = date.fromisoformat(str(params.get("end"))[:10])
+        days_est = max(30, (ed - sd).days + 1)
+        days_estimated = False
+    except (TypeError, ValueError):
+        pass
+    days_clamped = min(20000, days_est)
+    w = (n_stocks_clamped / 5201.0) * (days_clamped / 6507.0)
+    w = max(0.00005, min(20.0, w))
+
+    # 30s 固定数据加载/启动开销 + 795.92s 随规模线性项（w=1 全量精确锚定 825.92s）
+    t_typ = 30.0 + 795.92 * w
+    tr_typ = 113672.0 * w
+    io_typ = max(0.3, 40.0 * w)
+    m_typ = max(1.0, min(16.0, 2.0 + 4.38 * (w ** 0.25)))
+
+    mid = compute_rc(t_typ, m_typ, io_typ, tr_typ)
+    low = compute_rc(0.6 * t_typ, max(0.8, m_typ * 0.75), io_typ, 0.5 * tr_typ)
+    high = compute_rc(1.8 * t_typ, min(16.0, m_typ * 1.6), io_typ, 3.0 * tr_typ)
+    return {
+        "state": "quoted",
+        "pricing_version": PRICING_VERSION,
+        "rc": mid["rc"], "rc_low": min(low["rc"], mid["rc"]), "rc_high": max(high["rc"], mid["rc"]),
+        "s": mid["s"], "s_ref": S_REF, "sfu_ratio": round(mid["s"] / S_REF, 6),
+        "inputs": {
+            "stocks": n_stocks, "stocks_estimated": stocks_estimated,
+            "days": days_est, "days_estimated": days_estimated,
+            "exec_seconds_est": round(t_typ, 1), "peak_mem_gb_est": round(m_typ, 2),
+            "io_gb_est": round(io_typ, 2), "trades_est": int(tr_typ),
+        },
+        "billing": "simulation_not_charged", "is_estimate": True,
+    }

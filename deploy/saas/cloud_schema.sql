@@ -750,12 +750,14 @@ CREATE TABLE IF NOT EXISTS strategy_nav_trackings (
     last_trade_date DATE,
     last_equity DOUBLE PRECISION,
     last_job_id BIGINT,
+    pause_reason TEXT,
     rebind_cycle_start DATE,
     rebind_count INT NOT NULL DEFAULT 0,
     rebind_limit INT NOT NULL DEFAULT 4,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE strategy_nav_trackings ADD COLUMN IF NOT EXISTS pause_reason TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_nav_tracking_active_strategy
     ON strategy_nav_trackings (user_id, strategy_id) WHERE status = 'active';
 CREATE INDEX IF NOT EXISTS idx_nav_trackings_user

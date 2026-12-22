@@ -167,6 +167,14 @@
 
   <!-- 唯一主按钮：运行回测流水线 -->
   <div class="card" id="run-card" style="border-color:var(--lav-ink)">
+    <div id="rc-quote-box" style="margin-bottom:14px;border:1px solid var(--line);border-radius:10px;padding:14px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+        <strong>本次预计资源消耗 <button type="button" class="tip-trigger" data-tip="RC是算力资源当量（100万RC=数据库历史中位全期全量任务的资源，不对应现金）。预估按所选股票只数与回测天数、结合新引擎全量实测时间锚点（825.92秒）和历史中位交易笔数线性折算，区间覆盖不同换手频率策略的差异。当前仅为免费模拟展示，不扣RC、不改变会员套餐或回测次数规则。" aria-label="预计资源消耗说明">?</button></strong>
+        <span class="badge queued">预估·模拟未扣费</span>
+      </div>
+      <div id="rc-quote-main" style="font-size:22px;font-weight:700;color:var(--ink);margin-top:8px">正在估算…</div>
+      <div class="metric-strip" id="rc-quote-strip" style="margin-top:10px"></div>
+    </div>
     <button class="btn btn-primary btn-run-main" id="btn-run-main">运行回测</button>
     <div id="pipe" style="display:none;margin-top:16px">
       <div class="pipe-step" id="pipe-1"><span class="pipe-dot"></span><span class="pipe-name">校验 / 编译策略代码</span><span class="pipe-st"></span></div>
@@ -1447,5 +1455,45 @@ if (isGuest()){
     if (tag) tag.textContent = '③ 登录后可用';
   }
 }
+
+// A1 提交前预计资源消耗卡：参数变化防抖拉取服务端无状态预估（只展示，不扣费）。
+let rcQuoteTimer = null;
+let rcQuoteSeq = 0;
+function renderNewRcQuote(q){
+  if (!q) return;
+  const rcMain = $('#rc-quote-main'), rcStrip = $('#rc-quote-strip');
+  if (!rcMain || !rcStrip) return;
+  const fmtInt = v => Number(v).toLocaleString('zh-CN');
+  rcMain.textContent = (`约 ${fmtInt(q.rc)} RC` + (q.rc_low === q.rc_high ? '（按最低展示档）' : `（预估区间 ${fmtInt(q.rc_low)} – ${fmtInt(q.rc_high)}）`));
+  const inp = q.inputs || {};
+  const scopeTxt = `${inp.stocks_estimated ? '约 ' : ''}${fmtInt(inp.stocks)} 只 · ${inp.days_estimated ? '约 ' : ''}${fmtInt(inp.days)} 天`;
+  const ratioTxt = `约 ${Number(q.sfu_ratio || 0).toFixed(4)} 次历史中位全量`;
+  rcStrip.innerHTML = `<div class="metric-card"><div class="m-label">预估规模</div><div class="m-value">${scopeTxt}</div></div>`
+    + `<div class="metric-card"><div class="m-label">折合历史中位全量基准</div><div class="m-value">${ratioTxt}</div></div>`
+    + `<div class="metric-card"><div class="m-label">预计区间上限</div><div class="m-value">${fmtInt(q.rc_high)} RC</div></div>`
+    + `<div class="metric-card"><div class="m-label">当前计费影响</div><div class="m-value">0（模拟展示）</div></div>`;
+}
+function scheduleNewRcQuote(){
+  if (rcQuoteTimer) clearTimeout(rcQuoteTimer);
+  rcQuoteTimer = setTimeout(() => {
+    const seq = ++rcQuoteSeq;
+    const params = buildParams();
+    apiFetch('/api/saas/estimate-rc', {json: {params}, redirectOn401: false}).then(r => r.json()).then(d => {
+      if (seq === rcQuoteSeq && d && d.ok) renderNewRcQuote(d.quote);
+    }).catch(e => {
+      const m = $('#rc-quote-main');
+      if (m && seq === rcQuoteSeq) m.textContent = '预估暂不可用（不影响正常提交回测）';
+    });
+  }, 250);
+}
+document.addEventListener('input', ev => {
+  const ids = ['p-start','p-end','param-codes','p-random-n','p-holding','p-mode'];
+  if (ev.target && ids.includes(ev.target.id)) scheduleNewRcQuote();
+});
+document.addEventListener('change', ev => {
+  const ids = ['p-start','p-end','param-codes','p-random-n','p-mode','p-univ-group','p-univ-key'];
+  if (ev.target && (ids.includes(ev.target.id) || ev.target.name === 'scope')) scheduleNewRcQuote();
+});
+scheduleNewRcQuote();
 </script>
 {% endblock %}

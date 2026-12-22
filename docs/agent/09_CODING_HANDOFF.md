@@ -1,5 +1,12 @@
 # Coding Handoff
 
+## 2026-12-22 A1提交前RC预估卡与A2超槽自动暂停/策略库标识（已部署，未commit）
+
+- 用户明确指令「请你做A1 与A2」，CR=`change_requests/CR-2026-12-22_rc_quote_and_nav_a2.md`；价格、会员月费、回测次数/SU、支付开关继续不动，所有RC展示均为模拟不扣费。
+- **A1**：`rc_pricing.estimate_rc_quote(params)`纯函数（无状态`POST /api/saas/estimate-rc`，不写库、匿名可读）：规模`w`由股票只数（codes/random_n，缺省按5201并标`stocks_estimated=True`）与天数（start/end，缺失按6507天标注）计算并裁剪`[0.00005,20]`；`T=30+795.92w`（w=1精确锚定新引擎全量实测825.92s、30s固定开销避免小任务0.4s失真），TR锚定113,672w，IO=max(0.3,40w)，M=`max(1,min(16,2+4.38*w**0.25))`（w=1为6.38GB，不拿OOM准入上限）。返回`rc/rc_low/rc_high`（中位+T0.6~1.8/TR0.5~3.0/M0.75~1.6宽区间，按compute_rc的5,000最低档）与未截断`sfu_ratio=s/S_ref`。前端在上下限相等时只显示单值。`new.html`运行卡内嵌`rc-quote-box`（参数input/change防抖250ms刷新），`job.html`冒烟「全量前确认」卡内嵌`smoke-rc-quote`（`api_get_job`的`smoke_review`新增`full_params`，按`review.full_params`真实全量目标参数估算而非冒烟小样本）。
+- **A2**：`strategy_nav_trackings`增可空列`pause_reason`（`ensure_nav_tables`对既有表先幂等`ALTER ... ADD COLUMN IF NOT EXISTS`再标就绪，`cloud_schema.sql`同步）。`enforce_slot_limit`按`created_at DESC,id DESC`保留最新前limit条active（admin跳过），超出置`paused`+`pause_reason='tier_slot_limit'`，并用`ANY(CAST(...))`批量取消其`queued`状态的`nav_tracking` jobs（running由回传校验忽略）；历史`strategy_nav_tracking_daily`与freeze字段保留。触发点：列表GET（改为engine.begin事务）、create/resume前、`refresh-all`按所有active属主逐个收敛（防不访问页面的降级会员继续每日耗算力）。手动pause写`pause_reason='user'`、resume置NULL。`nav_tracking.html`对自动暂停显示「已暂停（会员槽位调整自动暂停，历史保留）」。策略库`/api/saas/strategies`每项返回`nav_tracking`（优先active的`{id,status}`或None），`_records_scripts.html`在名称下既有状态行内拼`净值跟踪中`（绿）/`净值跟踪已暂停`链接指向`/saas/nav-tracking?focus=<id>`。
+- **部署**：生产`ALTER TABLE ... ADD COLUMN IF NOT EXISTS pause_reason TEXT`已执行（nullable=YES），表结构备份在ECS `/tmp/qre-a1a2-pre-20261222/`；ECS回滚点`/tmp/qre-deploy-20261222T115937Z.bak`与精修后`/tmp/qre-deploy-20261222T120159Z.bak`。公网`/healthz=200`、`/saas/new`含`rc-quote-box`，匿名POST `/api/saas/estimate-rc`实测全市场17年返回`rc≈146,100`、`rc_low=92,200`、`rc_high=376,300`、`sfu_ratio≈0.146`；10股1年精修后`exec_seconds_est≈30.1s`、区间`5,000–6,800`（不坍缩）。本次不改Worker代码，本机Worker无需重启。
+
 ## 2026-12-22 净值跟踪方案A与M0只读RC实施（已部署并获用户授权提交）
 
 - **范围**：用户批准「按A来做，价格暂定不动」，落地58号方案A净值跟踪槽位与57号§8A M0只读RC监测/展示。月费（29.9/69.9/199元）、回测次数/SU分池、支付开关完全未改；9.9元扩展槽未建商品未接订单，仅价格页提示文案注明后续可扩展。

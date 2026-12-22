@@ -116,7 +116,7 @@
         var trackedRet = (t.last_equity && t.freeze_equity) ? (Number(t.last_equity)/Number(t.freeze_equity)-1) : null;
         return '<div class="card nt-item'+(isFocus?' focus':'')+'" data-tid="'+esc(t.id)+'">'
           + '<div class="nt-item-head"><div><div class="nt-name">'+esc(t.strategy_name || ('策略#'+t.strategy_id))+'（#'+esc(t.strategy_id)+'）</div>'
-          + '<div class="nt-status-line">状态：'+(t.status==='active'?'跟踪中':'已暂停')+' · 绑定版本 v'+esc(t.binding_version)+' · 本月已换绑 '+esc(t.rebind_used)+'/'+esc(t.rebind_limit)+' 次</div></div>'
+          + '<div class="nt-status-line">状态：'+(t.status==='active'?'跟踪中':(t.pause_reason==='tier_slot_limit'?'已暂停（会员槽位调整自动暂停，历史保留）':'已暂停'))+' · 绑定版本 v'+esc(t.binding_version)+' · 本月已换绑 '+esc(t.rebind_used)+'/'+esc(t.rebind_limit)+' 次</div></div>'
           + '<a href="/saas/strategies/'+esc(t.strategy_id)+'">策略详情 →</a></div>'
           + '<div class="nt-metrics">'
           + '<div class="nt-metric"><div class="nt-metric-label">基线冻结日</div><div class="nt-metric-value">'+esc(t.freeze_date || '待重建')+'</div></div>'

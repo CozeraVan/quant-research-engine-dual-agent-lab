@@ -39,6 +39,8 @@ def ensure_nav_tables(engine: Engine) -> None:
             "AND to_regclass('public.strategy_nav_tracking_daily') IS NOT NULL"
         )).scalar()
     if exists:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE strategy_nav_trackings ADD COLUMN IF NOT EXISTS pause_reason TEXT"))
         _NAV_TABLES_READY.add(key)
         return
     try:
@@ -62,6 +64,7 @@ def ensure_nav_tables(engine: Engine) -> None:
                     last_trade_date DATE,
                     last_equity DOUBLE PRECISION,
                     last_job_id BIGINT,
+                    pause_reason TEXT,
                     rebind_cycle_start DATE,
                     rebind_count INT NOT NULL DEFAULT 0,
                     rebind_limit INT NOT NULL DEFAULT 4,
@@ -378,3 +381,31 @@ def apply_nav_job_result(conn: Any, job: dict[str, Any], data: dict[str, Any]) -
         "progress=100, progress_message=:msg WHERE id=:id"
     ), {"msg": f"净值跟踪已更新 {len(raw_rows)} 天", "id": job["id"]})
     return {"ok": True, "status": "completed", "rows_upserted": len(raw_rows)}
+
+
+def enforce_slot_limit(conn: Any, user_id: int, limit: int, is_admin: bool = False) -> int:
+    """按当前有效槽位收敛active跟踪：保留最新开启的前limit条，多余自动暂停并留历史。
+
+    返回本次自动暂停条数；admin（is_admin=True）不受槽位限制。
+    """
+    if is_admin:
+        return 0
+    cap = max(0, int(limit))
+    rows = conn.execute(text(
+        "SELECT id FROM strategy_nav_trackings WHERE user_id=:uid AND status='active' "
+        "ORDER BY created_at DESC, id DESC FOR UPDATE"
+    ), {"uid": int(user_id)}).scalars().all()
+    excess = [int(x) for x in rows[cap:]]
+    if not excess:
+        return 0
+    conn.execute(text(
+        "UPDATE strategy_nav_trackings SET status='paused', pause_reason='tier_slot_limit', updated_at=now() "
+        "WHERE id = ANY(CAST(:ids AS bigint[]))"
+    ), {"ids": excess})
+    # 尚未被 worker 认领的跟踪任务直接取消，避免对已暂停跟踪白算；运行中任务结果由回传侧忽略。
+    conn.execute(text(
+        "UPDATE jobs SET status='canceled', finished_at=now(), lease_expires_at=NULL, "
+        "progress_message='会员槽位调整，跟踪自动暂停' WHERE kind='nav_tracking' AND status='queued' "
+        "AND params->>'nav_tracking_id' = ANY(CAST(:tids AS text[]))"
+    ), {"tids": [str(x) for x in excess]})
+    return len(excess)

@@ -1,5 +1,10 @@
 # Task Handoff
 
+## 2026-12-22 A1/A2 已部署并获用户授权提交
+
+- A1提交前RC预估卡与A2超槽自动暂停/策略库跟踪标识已实现、全量4162 passed（0 failed）并部署ECS（Worker未改动无需重启）。用户已授权commit/push；回滚副本`/tmp/qre-deploy-20261222T120159Z.bak`（及115937Z批）。
+- **人工验收看点**：①`/saas/new`底部运行卡上方看到「本次预计资源消耗」（改股票数/区间有区间变化，标模拟未扣费）；②冒烟完成后`job.html`「全量前确认」卡顶部显示按全量目标参数算出的预估；③高级会员开2个以上跟踪再降级为member（或在9090把某档槽位调小），打开`/saas/nav-tracking`自动保留最新N条、多余暂停并标注自动暂停原因，历史曲线仍在；④策略库列表策略名下方出现「净值跟踪中/已暂停」链接。
+
 ## 2026-12-22 净值跟踪方案A与M0只读RC（DONE已部署，待人工验收）
 
 - **已部署待验收，未commit/push**：工作区在分支`perf/backtest-10x`（基线HEAD `a7b39e0`）。用户已授权先commit/push；提交时严禁`git add .`，须排除游戏快照、`deploy/saas/macd-legacy-scan.log`、`scripts/ema_sma_priority.py`等无关改动（`tests/test_gui_admin.py`是上一轮已验证的du隔离改动，用户尚未单独要求提交，提交前与用户确认是否一并纳入）。

@@ -2810,6 +2810,14 @@ def create_saas_app() -> Flask:
     def saas_nav_tracking_page() -> str:
         return render_template("nav_tracking.html")
 
+    @app.post("/api/saas/estimate-rc")
+    def api_estimate_rc_quote() -> Any:
+        """A1 提交前资源预估：无状态纯计算，不写库、不扣费、不收客户端RC数值。"""
+        from quant_research_engine.gui.saas import rc_pricing
+        data = request.get_json(silent=True) or {}
+        params = data.get("params") if isinstance(data.get("params"), dict) else {}
+        return jsonify({"ok": True, "quote": rc_pricing.estimate_rc_quote(params)})
+
     @app.get("/api/saas/nav-trackings")
     def api_nav_trackings_list() -> Any:
         from quant_research_engine.gui.saas import nav_tracking as nav_mod
@@ -2818,8 +2826,9 @@ def create_saas_app() -> Flask:
         if uid is None:
             return jsonify({"ok": False, "error": "未登录"}), 401
         _ensure_nav_ready(engine)
-        with engine.connect() as conn:
+        with engine.begin() as conn:
             pol, is_admin, _ = _nav_ctx(conn, uid)
+            nav_mod.enforce_slot_limit(conn, uid, int(pol.get("max_nav_trackings", 0) or 0), is_admin)
             used = _nav_active_used(conn, uid)
             rows = conn.execute(text(
                 "SELECT t.*, s.name AS strategy_name FROM strategy_nav_trackings t "
@@ -2848,6 +2857,7 @@ def create_saas_app() -> Flask:
         try:
             with engine.begin() as conn:
                 pol, is_admin, _ = _nav_ctx(conn, uid, lock=True)
+                nav_mod.enforce_slot_limit(conn, uid, int(pol.get("max_nav_trackings", 0) or 0), is_admin)
                 existing = conn.execute(text(
                     "SELECT * FROM strategy_nav_trackings WHERE user_id=:uid AND strategy_id=:sid AND status='active'"
                 ), {"uid": uid, "sid": sid}).mappings().first()
@@ -2927,7 +2937,7 @@ def create_saas_app() -> Flask:
             row = _nav_get_owned(conn, tid, uid)
             if row is None:
                 return jsonify({"ok": False, "error": "跟踪不存在"}), 404
-            conn.execute(text("UPDATE strategy_nav_trackings SET status='paused', updated_at=now() WHERE id=:id"),
+            conn.execute(text("UPDATE strategy_nav_trackings SET status='paused', pause_reason='user', updated_at=now() WHERE id=:id"),
                          {"id": tid})
         return jsonify({"ok": True, "status": "paused"})
 
@@ -2942,6 +2952,7 @@ def create_saas_app() -> Flask:
         try:
             with engine.begin() as conn:
                 pol, is_admin, _ = _nav_ctx(conn, uid, lock=True)
+                nav_mod.enforce_slot_limit(conn, uid, int(pol.get("max_nav_trackings", 0) or 0), is_admin)
                 row = _nav_get_owned(conn, tid, uid)
                 if row is None:
                     raise nav_mod.NavError("跟踪不存在", 404)
@@ -2951,7 +2962,7 @@ def create_saas_app() -> Flask:
                 limit = int(pol.get("max_nav_trackings", 0) or 0)
                 if not is_admin and used >= limit:
                     raise nav_mod.NavError(f"净值跟踪槽位已满（{used}/{limit}），请先暂停其他跟踪", 403)
-                conn.execute(text("UPDATE strategy_nav_trackings SET status='active', updated_at=now() WHERE id=:id"),
+                conn.execute(text("UPDATE strategy_nav_trackings SET status='active', pause_reason=NULL, updated_at=now() WHERE id=:id"),
                              {"id": tid})
         except nav_mod.NavError as exc:
             return jsonify({"ok": False, "error": str(exc)}), exc.status_code
@@ -3038,6 +3049,12 @@ def create_saas_app() -> Flask:
         target_date = str(data["target_date"])[:10] if data.get("target_date") else None
         enqueued = deduped = 0
         with engine.begin() as conn:
+            owner_ids = conn.execute(text(
+                "SELECT DISTINCT user_id FROM strategy_nav_trackings WHERE status='active'"
+            )).scalars().all()
+            for ouid in owner_ids:
+                pol_o, adm_o, _ = _nav_ctx(conn, int(ouid))
+                nav_mod.enforce_slot_limit(conn, int(ouid), int(pol_o.get("max_nav_trackings", 0) or 0), adm_o)
             rows = conn.execute(text(
                 "SELECT * FROM strategy_nav_trackings WHERE status='active' ORDER BY id LIMIT :lim"
             ), {"lim": limit}).mappings().all()
@@ -3060,6 +3077,7 @@ def create_saas_app() -> Flask:
             return jsonify({"ok": False, "error": "未登录"}), 401
         _ensure_strategy_asset_columns(engine)  # CR-2026-10-04：读连接前懒自愈
         _ensure_signal_tables(engine)  # 模块二收编：列表行集成信号状态
+        _ensure_nav_ready(engine)
         with engine.connect() as conn:
             rows = conn.execute(
                 text(
@@ -3095,6 +3113,15 @@ def create_saas_app() -> Flask:
                 ),
                 {"uid": uid, "lr": last_read, "lr_is_null": last_read is None},
             ).mappings().all()
+        with engine.connect() as conn:
+            nav_rows = conn.execute(
+                text("SELECT id, strategy_id, status FROM strategy_nav_trackings WHERE user_id=:uid "
+                     "ORDER BY CASE WHEN status='active' THEN 0 ELSE 1 END, updated_at DESC, id DESC"),
+                {"uid": uid},
+            ).mappings().all()
+        nav_by_sid: dict[int, dict[str, Any]] = {}
+        for nr in nav_rows:
+            nav_by_sid.setdefault(int(nr["strategy_id"]), {"id": int(nr["id"]), "status": nr["status"]})
         watch_by_sid = {w["strategy_id"]: _jsonable(dict(w)) for w in watches}
         stats_by_sid = {s["strategy_id"]: s for s in sig_stats}
         items = []
@@ -3106,6 +3133,7 @@ def create_saas_app() -> Flask:
                 {"trade_date": _jsonable(st["trade_date"]),
                  "entry_n": st["entry_n"], "exit_n": st["exit_n"]} if st else None)
             item["signal_unread"] = bool(st and st["unread_n"] > 0)
+            item["nav_tracking"] = nav_by_sid.get(int(r["id"]))
             items.append(item)
         return jsonify({"ok": True, "strategies": items})
 
@@ -4514,6 +4542,7 @@ def create_saas_app() -> Flask:
             if review is not None:
                 item["smoke_review"] = _jsonable({
                     "status": review["status"], "full_job_id": review["full_job_id"],
+                    "full_params": review["full_params"],
                     "created_at": review["created_at"], "reviewed_at": review["reviewed_at"],
                 })
         # QRE-SAAS-FIRST-SUCCESS-UX-001：排队位置 + worker 在线布尔（只读口径复用）

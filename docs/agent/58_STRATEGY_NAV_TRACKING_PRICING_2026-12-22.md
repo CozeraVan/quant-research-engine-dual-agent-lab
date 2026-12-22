@@ -143,6 +143,6 @@
 - **风控边界**：仅允许本人`completed/full`基线、`params.mode`为batch（默认batch）；`validate_strategy_yaml`按当前tier因子上限校验；带`trailing_stop_pct`的策略400拒绝。冻结权益锚点为基线`portfolio_total_equity`；累计收益按`(1+基线总收益率)*(当日权益/基线冻结权益)-1`衔接。基准取`reference.index_daily`的`000001.SH`收盘价计算超额，取不到时`excess_return`为NULL（不伪造基准）。
 - **首版明确不做/边界**：
   - 9.9元扩展槽**未上架商品、未接订单**，仅在价格页问号提示中说明后续可扩展；价格、月费、回测次数/SU、支付开关完全未动。
-  - 会员到期/降级超出槽位的**已有active跟踪不自动暂停**（首版未实现按优先级自动暂停队列），但会按新tier限制新建与恢复；后续若需自动暂停再单独CR。
+  - ~~会员到期/降级超出槽位的已有active跟踪不自动暂停~~ **已于2026-12-22 A2补齐**：超槽收敛按`created_at DESC,id DESC`保留最新开启的前limit条（admin不限），其余自动置`paused`、`pause_reason='tier_slot_limit'`并取消其queued任务，历史日线全保留；列表查询、创建/恢复前与`refresh-all`入队前均触发收敛，跟踪页显示「已暂停（会员槽位调整自动暂停，历史保留）」。另A2已在策略库列表加「净值跟踪中/已暂停」状态链接，`/api/saas/strategies`返回`nav_tracking`字段。
   - `job.html`「开启净值跟踪」与策略详情页入口均校验已完成full基线；不支持追踪止损（前端报错提示，后端400硬闸）。
 

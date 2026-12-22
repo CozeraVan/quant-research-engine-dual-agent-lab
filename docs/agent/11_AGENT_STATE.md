@@ -1,5 +1,9 @@
 # Agent State
 
+## 2026-12-22 当前焦点：A1/A2 已部署并获用户授权提交
+
+- A1提交前RC预估卡与A2（超槽自动暂停+pause_reason+策略库跟踪状态）已按用户指令完成并部署公网，全量4162 passed/38 skipped/0 failed（695.02s）。价格、配额、支付开关未变，模拟RC不扣费。代码**已获用户授权commit/push**，回滚备份`/tmp/qre-deploy-20261222T120159Z.bak`。
+
 ## 2026-12-22 当前焦点：净值跟踪方案A与M0只读RC（待人工验收）
 
 - 代码提交`61c94c0`（已推送origin/perf/backtest-10x）。已获用户批准实施58号方案A与57号§8A M0只读RC；价格/支付开关不动、扩展槽未上架、绝不扣费。代码与表已部署ECS（回滚备份`/tmp/qre-deploy-20261222T090047Z.bak`与`/tmp/qre-nav-rc-pre-20261222/`），本机`qre-saas-worker`与`panel-factors-daily` drop-in已更新。状态：**已部署并获用户授权commit/push**。详情看`09_CODING_HANDOFF.md`与`10_REVIEW_REPORT.md`最新节；交叉核对：这8个环境敏感用例（7个slot_budget与1个stock_pool）在第一轮全量中均已通过，而`test_worker_tmp_cleanup`在第二轮全量已通过，所有新增nav/RC测试在两轮全量中均通过。日更链式进入`panel_factors_daily.py`后仍持生产锁，故对`test_worker_slot_budget.py`用`QRE_SCHEDULING_LOCK_PATH=/tmp/qre-test-isolated-refresh.lock`做与生产锁隔离的复跑：10 passed in 2.23s；而`test_stock_pool.py`在刚才日更静默窗口自动复跑（输出`/tmp/qre_post_daily_retest.log`）中全部通过（该轮26 passed中6 failed全部为slot_budget）。至此两轮全量出现过的所有失败用例（FakeClient fail签名、`test_worker_tmp_cleanup`、`test_stock_pool.py`、`test_worker_slot_budget.py`）在最终代码上均已逐一验证通过，非代码回归。

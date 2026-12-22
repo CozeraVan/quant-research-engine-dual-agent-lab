@@ -666,6 +666,10 @@
 
 # Progress Tracker
 
+## 2026-12-22 A1/A2 完成并部署
+
+- A1提交前RC预估（`estimate_rc_quote`+`/api/saas/estimate-rc`+new运行卡/冒烟全量确认卡）与A2（降级/调小槽位自动暂停超出的active跟踪、取消queued任务并留历史、策略库列表跟踪状态链接）已落地并部署ECS。价格与扣费不动。最终全量**4162 passed, 38 skipped, 0 failed（695.02s）**，公网接口实测正常；未commit/push，待人工验收。
+
 ## 2026-12-22 净值跟踪方案A与M0只读RC已部署
 
 - 方案A净值跟踪（槽位0/1/2/6/20、占轻槽不扣回测次数/SU、不进回测历史、自然月换绑上限4次、基线YAML锁定与binding_version防旧覆盖）与M0只读RC（父进程采集T/M/IO、终态TR、服务端重算100万RC=历史中位全量、实时暂估/最终实测展示且标模拟未扣费）已实现并部署ECS。价格与支付开关未动，9.9扩展槽未上架。公网`/healthz`与`/saas/nav-tracking`均200、未授权API 401；本机Worker空闲重启active，日更后自动触发drop-in已装。

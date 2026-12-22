@@ -2035,3 +2035,10 @@ KIMI_CODE 布置，Step 5 实施（2026-10-25，用户批准按统一 Todo 推�
 
 - `QRE-NL-BATCH-DEFECTS-20261114`：实现、定向/邻接回归、真实小样本、10 号自审与 ECS 部署均完成；未跑全量，未 commit/push。
 - Game T5/T2：按 46 号契约完成快照、离线 Store 和测试入库，37 passed，游戏两修复已部署。
+
+## 2026-12-22 Brief：RC 提交前预估（A1）与净值跟踪 A2
+
+- 对应 `change_requests/CR-2026-12-22_rc_quote_and_nav_a2.md`（用户明确指令做 A1+A2，价格与扣费不动）。
+- 改动面：`rc_pricing.py`（quote 估算纯函数）、`nav_tracking.py`（`pause_reason` 懒补列、`enforce_slot_limit`）、`app.py`（estimate-rc 端点、strategies 列表带跟踪状态、refresh-all/列表/创建/恢复触发超槽收敛、smoke_review 返回 full_params）、`cloud_schema.sql`（`pause_reason`）、`new.html`（运行卡预估块）、`job.html`（冒烟确认卡预估块）、`_records_scripts.html`（跟踪状态链接）。
+- 验证命令：`uv run pytest tests/test_rc_quote_and_nav_a2.py tests/test_rc_pricing_m0.py tests/test_nav_tracking_api.py tests/test_nav_tracking_worker.py tests/test_nav_roller_incremental.py -q`；再跑 `test_gui_saas.py`、`test_gui_saas_pages.py`、`test_saas_membership_auth.py`、`test_gui_saas_console.py`、`test_template_inline_js_syntax.py`、`test_no_silent_failure_patterns.py` 与全量 `pytest -q`。
+- 部署纪律：先备份 ECS 受影响文件与 `strategy_nav_trackings` 表结构，执行 `ALTER TABLE ... ADD COLUMN IF NOT EXISTS pause_reason`（纯增量可空列），再用 `deploy-ecs.sh` 部署并验证公网。

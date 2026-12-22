@@ -40,6 +40,14 @@
   <section class="card hidden" id="smoke-review-card" aria-labelledby="smoke-review-title">
     <h2 id="smoke-review-title">全量前确认</h2>
     <p>请检查下方收益曲线、交易统计、回测参数和策略原文。确认策略逻辑与参数符合预期后，再提交相同策略与参数的全量回测。</p>
+    <div id="smoke-rc-quote" class="hidden" style="margin:10px 0 14px;border:1px solid var(--line);border-radius:10px;padding:14px">
+      <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap">
+        <strong>确认后将执行的全量任务预计资源消耗 <button type="button" class="tip-trigger" data-tip="按已锁定将要执行的全量参数（非冒烟小样本）估算：100万RC等于数据库历史中位全量任务的资源。显示中位预估与宽区间，以及折合历史中位全量任务的倍数；当前只做模拟展示，确认全量后也不按RC扣费。" aria-label="全量预估资源说明">?</button></strong>
+        <span class="badge queued">预估·模拟未扣费</span>
+      </div>
+      <div id="smoke-rc-quote-main" style="font-size:22px;font-weight:700;color:var(--ink);margin-top:6px"></div>
+      <div class="metric-strip" id="smoke-rc-quote-strip" style="margin-top:10px"></div>
+    </div>
     <div class="result-action-buttons">
       <button class="btn btn-primary" id="btn-smoke-approve" type="button">确认并提交全量</button>
       <button class="btn btn-ghost" id="btn-smoke-reject" type="button">不符合，返回修改</button>
@@ -1857,6 +1865,34 @@ async function reviewSmoke(action){
     approve.disabled = false; reject.disabled = false;
   }
 }
+
+function renderSmokeRcQuote(q){
+  const box = document.getElementById('smoke-rc-quote');
+  if (!box || !q) return;
+  const fmtInt = v => Number(v).toLocaleString('zh-CN');
+  document.getElementById('smoke-rc-quote-main').textContent = (`约 ${fmtInt(q.rc)} RC` + (q.rc_low === q.rc_high ? '（按最低展示档）' : `（预估区间 ${fmtInt(q.rc_low)} – ${fmtInt(q.rc_high)}）`));
+  const inp = q.inputs || {};
+  const scopeTxt = `${inp.stocks_estimated ? '约 ' : ''}${fmtInt(inp.stocks)} 只 · ${inp.days_estimated ? '约 ' : ''}${fmtInt(inp.days)} 天`;
+  document.getElementById('smoke-rc-quote-strip').innerHTML =
+    `<div class="metric-card"><div class="m-label">全量预估规模</div><div class="m-value">${scopeTxt}</div></div>`
+    + `<div class="metric-card"><div class="m-label">折合历史中位全量基准</div><div class="m-value">约 ${Number(q.sfu_ratio || 0).toFixed(4)} 次</div></div>`
+    + `<div class="metric-card"><div class="m-label">预计区间上限</div><div class="m-value">${fmtInt(q.rc_high)} RC</div></div>`
+    + `<div class="metric-card"><div class="m-label">当前计费影响</div><div class="m-value">0（模拟展示）</div></div>`;
+  box.classList.remove('hidden');
+}
+async function loadSmokeRcQuote(params){
+  try {
+    const r = await apiFetch('/api/saas/estimate-rc', {json: {params: params || {}}, redirectOn401: false});
+    if (!r.ok) return;
+    const d = await r.json();
+    if (d && d.ok) renderSmokeRcQuote(d.quote);
+  } catch (e) {
+    // 预估卡为只读辅助信息，接口暂不可用时保持隐藏，不影响全量确认主流程。
+    const box = document.getElementById('smoke-rc-quote');
+    if (box) box.classList.add('hidden');
+  }
+}
+
 async function initSmokeReview(){
   const card = document.getElementById('smoke-review-card');
   if (!card || (!SAAS_BYPASS && !saasToken())) return;
@@ -1869,6 +1905,7 @@ async function initSmokeReview(){
     if (job.kind !== 'smoke' || !review){ card.classList.add('hidden'); return; }
     smokeReviewState = Object.assign({strategy_id: job.strategy_id}, review);
     card.classList.remove('hidden');
+    loadSmokeRcQuote((review && review.full_params) || job.params || {});
     const pending = review.status === 'pending';
     document.getElementById('btn-smoke-approve').disabled = !pending || job.status !== 'completed';
     document.getElementById('btn-smoke-reject').disabled = !pending;

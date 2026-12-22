@@ -402,8 +402,14 @@ function renderStrategyPage(){
       }
       const unreadDot = s.signal_unread
         ? '<span title="有未读信号" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#E5534B;margin-right:5px"></span>' : '';
+      let navLink = '';
+      if (s.nav_tracking && s.nav_tracking.id){
+        const ntActive = s.nav_tracking.status === 'active';
+        const ntStyle = ntActive ? 'color:var(--pos,#1a7f37)' : 'color:var(--ink)';
+        navLink = ` · <a href="/saas/nav-tracking?focus=${Number(s.nav_tracking.id)}" style="${ntStyle}">${ntActive ? '净值跟踪中' : '净值跟踪已暂停'}</a>`;
+      }
       tr.innerHTML = `<td>${escH(s.name)} <span class="badge queued" style="font-weight:400">${modeLabel}</span>`
-        + `<br><span class="opt" style="font-size:14px">${unreadDot}${sigLine}</span></td>`
+        + `<br><span class="opt" style="font-size:14px">${unreadDot}${sigLine}${navLink}</span></td>`
         + `<td class="num" style="text-align:right">${s.job_count}</td>`
         + `<td>${fmtT(s.last_used_at)}</td><td>${fmtT(s.created_at)}</td>`
         + `<td style="text-align:right;white-space:nowrap">`

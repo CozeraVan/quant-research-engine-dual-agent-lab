@@ -1,5 +1,12 @@
 # Review Report
 
+## 2026-12-22 A1/A2 自审报告
+
+- **Review Status**：PASS（自审无Required Fixes；已按R-DEPLOY-001部署ECS并通过公网只读/无状态接口验证；已获用户授权commit/push）。
+- **边界核对**：无真实支付、无扣费账本、价格与回测配额零改动；`/api/saas/estimate-rc`纯内存计算，不向客户端收`rc`值、不写任何表（测试验证无jobs/metrics写入）。自动暂停只针对本人且超槽的active行，`FOR UPDATE`行锁防并发超占；admin永不自动暂停；历史净值零删除（测试断言daily行数不变、queued job置canceled）。
+- **自审发现并已修**：公网初测发现小任务`w`下限0.0005导致10股1年T≈0.4s偏小，且5,000下限使低/中/高全挤成5000；已改`w`下限0.00005与`30+795.92w`固定开销模型、前端同值只显单值，复测公网10股1年得到30.1s、区间5000–6800。
+- **验证数字**：新增`tests/test_rc_quote_and_nav_a2.py`先RED（2 failed）后GREEN；定向（rc_quote_a2+m0+nav_api+页面JS守卫）37 passed/14 skipped；文案灰字守卫+`test_gui_saas.py`+membership+console共236 passed/14 skipped；`test_gui_saas_pages.py`+模板JS+静默守卫共151 passed/14 skipped。最终全量`uv run pytest -q` = **4162 passed, 38 skipped, 0 failed（695.02s，EXIT=0）**（说明：全量进程启动后我们对estimate纯函数做了上述小任务精修，该精修已由事后37项定向测试和公网实测覆盖，其余代码均在全量中通过）。
+
 ## 2026-12-22 净值跟踪方案A与M0只读RC自审
 
 - **Review Status**：PASS（自审通过；已部署生产，已获用户授权commit/push，无Required Fixes）。
