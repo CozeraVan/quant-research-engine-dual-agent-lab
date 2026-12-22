@@ -1,3 +1,7 @@
+2026-12-22 分红源与日更补齐（DONE）：确认股息因子已入库，旧待复现描述过时；dividend改按ann_date全市场日增量并接入quant_ts日更，显式start优先修复。源表254303行/max_ann12-22/新除息294/重复主键0，API抽样7/7一致，日更重跑+0，quant_ts测试50 passed。官方value_size重算11-02～12-21退出0（13.4min，写208368行），最新股息率非空5575、总非空15109514；12个独立公式抽样max_abs_diff=6.94e-18，未来除息未泄漏。quant_ts代码已生效供16:30任务，未commit。
+
+2026-12-22 回测记录超额排序真实列已部署：新增`results.excess_return`及用户复合索引，回传与列表使用同源派生值；生产回填1436行/NULL17/差异0，同参数顺序一致。查询1018.610ms→4.264ms，相关222 passed，最终完整回归**4146 passed、38 skipped、0 failed（1249.49s）**；公网健康与匿名权限正常，未commit/push。
+
 2026-12-22 全量验收完成：4144 passed、38 skipped、0 failed（329.23s）。NL旧测试按未配置免计次/真实唯一编译重写，临时库竞态复跑通过；提交门禁排除运行时token生成/读取误报，finalize check通过。五批安全加固均已部署，未真实支付、未全量回测、未commit/push。
 
 2026-12-22 结果解压与信号批处理已部署：个股gzip限制64MiB，watch_id提前校验杜绝半批提交。相关66 passed，ECS回滚`/tmp/qre-deploy-20261221T223538Z.bak`，未commit/push。

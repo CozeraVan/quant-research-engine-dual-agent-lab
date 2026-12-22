@@ -1,5 +1,16 @@
 # Review Report
 
+## 2026-12-22 分红源与日更阶段自审
+
+- Review Status：PASS，无Required Fixes。按ann_date单日调用经真实API与DB核对，显式start不会被30天回溯覆盖，upsert为on_conflict_do_nothing不改旧行，主任务失败隔离。
+- quant_ts 50 passed；源254303行、主键重复0、抽样7/7一致，日更重跑+0行。官方value_size区间退出0并写入208368行，最新覆盖5575只；12个独立公式样本最大误差6.94e-18，未来除息不泄漏。首次SQL无分红窗口返回NULL而官方为0已辨明口径，未掩盖。代码未commit。
+
+## 2026-12-22 回测记录超额排序真实列自审
+
+- Review Status：PASS（定向与生产只读验收），无Required Fixes。真实列与chart metrics同一写入源，非法值只影响派生列，不改原JSON或收益口径。
+- 保持SQL分页、desc NULLS FIRST/asc NULLS LAST、稳定tie-breaker、权限和API字段；生产同参数前20顺序相等，1436回填/17 NULL/差异0。
+- 查询1018.610ms→4.264ms，真实复合索引生效；相关222 passed。自审补旧单包回传派生列及先红后绿用例，消除新旧worker漂移；最终完整回归**4146 passed、38 skipped、0 failed，1249.49s**；已部署ECS，回滚点完整，未commit/push。
+
 ## 2026-12-22 全量验收最终自审
 
 - Review Status：PASS，无Required Fixes。最终4144 passed、38 skipped、0 failed，所有新增生产代码均经失败测试→最小实现→定向回归→部署。

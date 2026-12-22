@@ -1,5 +1,19 @@
 # Task Handoff
 
+## 2026-12-22 分红源与日更补齐（DONE，待提交）
+
+- 用户暂缓第二台Worker，转做股息链路。核查`dividend_yield_3y_avg`已存在约1510万非空；缺口为`fundamentals.dividend`源表停在10-23，且quant_ts日更未含dividend。
+- 实测dividend按`ann_date`可全市场单日查询（start/end参数返回空），已从quant_ts逐股策略改为AnnRange单日31次左右增量；显式`--start`优先于30天回溯，修掉部分补数后漏中段风险。接入`sync_manager.py --mode daily`，失败不阻塞主日线。
+- 源回填10-01起退出0：254303行、max_ann=12-22、新除息294行、dup_pk=0；12-18 API 7行与DB 7行主键全等；真实日更重跑+0行幂等。quant_ts测试50 passed。
+- 两股value_size小样本成功后，官方`panel_factors_daily --only value_size --start 2026-11-02 --end 2026-12-21 --force`正在后台运行。未commit；quant_ts代码立即供下一次16:30日更使用，无需重启oneshot服务。
+
+## 2026-12-22 回测记录超额排序真实列（已部署，待提交）
+
+- `results.excess_return`与chart metrics同源，结果回传同步写入；列表排序不再解析大JSONB，分页、权限、NULL次序与接口字段不变。
+- 生产1453行中1436个有效数值已回填，17个NULL保留，迁移后不一致0；同参数前20顺序完全一致。
+- 生产查询1018.610ms→4.264ms，使用`idx_results_user_excess_return`且Heap Fetches=0；公网healthz=200、匿名results=401。
+- 新测试先红后绿，相关222 passed；自审补旧单包回传同源写入，新增用例同样先红后绿。最终ECS回滚`/tmp/qre-deploy-20261222T025149Z.bak`，schema/旧值备份在ECS `/tmp/qre-results-*-pre-*20261222*`。最终完整回归**4146 passed、38 skipped、0 failed，1249.49s**；未commit/push，等待人工验收。
+
 ## 2026-12-22 全量验收与安全加固收官（DONE，待提交）
 
 - 最终全量 **4144 passed、38 skipped、0 failed，329.23s**。首轮1 failed/1 error分别为旧NL未配置扣次假设与临时库终止连接竞态；旧测试改为区分未配置免计次和真实唯一编译，临时库定向复跑通过。

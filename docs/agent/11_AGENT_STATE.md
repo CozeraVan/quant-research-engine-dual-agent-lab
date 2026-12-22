@@ -19,6 +19,16 @@ This file is the source of truth for single-agent workflow recovery.
 > 32 项远期/挂起任务（来自 §7、§8 N1–N4、§11.4/§11.7 与 19/20/21/22 专项文档）。
 > 只报 A–E 会让用户误以为「挂起任务又不见了」——已因此被质疑多次，禁止再犯。
 
+### 2026-12-22 第二台Worker暂缓与分红链路完成（DONE，待提交）
+
+- 用户因硬件未配置明确跳过第二台Worker，不实施全局并发改造或双Worker部署；该决定已写06。
+- 核查发现`dividend_yield_3y_avg`已入库约1510万非空（最新因子日12-21），真实缺口为dividend源表滞后且未接日更。已改quant_ts为按`ann_date`全市场日增量并接入每日任务，显式start优先；源回填至254303行/max_ann12-22、抽样7/7、日更重跑幂等、50 tests passed。官方value_size区间重算已完成（208368行，13.4min），最新非空5575、总非空15109514，独立公式12样本最大差6.94e-18且未来除息不泄漏；代码未commit。
+
+### 2026-12-22 回测记录超额排序真实列（已部署，待提交）
+
+- 真实派生列+复合索引替换JSONB排序；生产1436回填/17 NULL/差异0，同参数顺序一致，查询1018.610ms→4.264ms。
+- 相关222 passed，旧单包回传同源写入已补测修复；最终完整回归**4146 passed、38 skipped、0 failed，1249.49s**。公网healthz=200、匿名results=401，最终ECS回滚`/tmp/qre-deploy-20261222T025149Z.bak`，未commit/push。下一项等待人工验收，第二台家庭Worker不自行实施。
+
 ### 2026-12-22 全量验收与安全加固收官（DONE，待提交）
 
 - 最终4144 passed、38 skipped、0 failed（329.23s），finalize check通过。五批加固均已部署，长期文档已同步。

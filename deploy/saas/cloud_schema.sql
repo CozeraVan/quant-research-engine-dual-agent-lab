@@ -252,6 +252,11 @@ ALTER TABLE results ADD COLUMN IF NOT EXISTS result_contract JSONB;
 -- 预算/symbol_details。worker 超 20 MiB 预算跳文件时显式标记（替代静默跳过）；
 -- 旧 worker 不带该字段 → NULL。ECS 老库由 DBA apply（应用层懒 ALTER 兜底）。
 ALTER TABLE results ADD COLUMN IF NOT EXISTS result_files JSONB;
+-- QRE-SAAS-RESULTS-EXCESS-INDEX：列表排序真实派生列，避免查询期 detoast 大 JSONB。
+-- 与 chart_data.metrics.excess_return 同源；旧行由受控迁移回填，缺失/非法值为 NULL。
+ALTER TABLE results ADD COLUMN IF NOT EXISTS excess_return DOUBLE PRECISION;
+CREATE INDEX IF NOT EXISTS idx_results_user_excess_return
+    ON results (user_id, excess_return DESC NULLS FIRST, job_id DESC);
 
 -- QRE-SAAS-ADMIN-E1E3（后台管理，2026-09-27）：
 -- users 加管理角色与账号状态（role/status 取值由应用层校验，与 tier CHECK 同表风格

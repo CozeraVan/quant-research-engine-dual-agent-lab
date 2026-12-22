@@ -610,6 +610,14 @@ class TestResultsApi:
         asc = client.get("/api/results?sort=excess_return&order=asc",
                          headers={"X-User-Id": "1"}).get_json()
         assert [i["excess_return"] for i in asc["items"]] == [0.1, 0.3]
+        # 排序派生列必须与同一份 chart metrics 一致，不再在查询时解析大 JSONB。
+        from sqlalchemy import text
+        from quant_research_engine.gui.saas.app import _get_engine
+        with _get_engine(app).connect() as conn:
+            stored = conn.execute(text(
+                "SELECT job_id, excess_return FROM results ORDER BY job_id"
+            )).all()
+        assert [(row[0], row[1]) for row in stored] == [(j1, 0.3), (j2, 0.1)]
         # 分页
         p1 = client.get("/api/results?page=1&page_size=1", headers={"X-User-Id": "1"}).get_json()
         assert p1["total"] == 2 and len(p1["items"]) == 1
@@ -617,6 +625,37 @@ class TestResultsApi:
         assert client.get("/api/results", headers={"X-User-Id": "2"}).get_json()["total"] == 0
         # 未登录
         assert client.get("/api/results").status_code == 401
+
+    def test_legacy_result_also_writes_excess_column(self, client, app):
+        job_id = _create_job(client).get_json()["job_id"]
+        _lease(client)
+        resp = _result(client, job_id, {
+            "status": "done", "summary": {},
+            "chart_data": {"metrics": {"excess_return": 0.25}}, "artifacts": [],
+        })
+        assert resp.status_code == 200
+        from sqlalchemy import text
+        from quant_research_engine.gui.saas.app import _get_engine
+        with _get_engine(app).connect() as conn:
+            stored = conn.execute(text(
+                "SELECT excess_return FROM results WHERE job_id=:job_id"
+            ), {"job_id": job_id}).scalar_one()
+        assert stored == 0.25
+
+    def test_result_excess_column_rejects_invalid_values(self, client, app, tmp_path):
+        ids = [
+            self._completed_job(client, app, tmp_path, name="empty", excess=""),
+            self._completed_job(client, app, tmp_path, name="invalid", excess="bad"),
+            self._completed_job(client, app, tmp_path, name="missing", excess=None),
+        ]
+        from sqlalchemy import text
+        from quant_research_engine.gui.saas.app import _finite_metric, _get_engine
+        with _get_engine(app).connect() as conn:
+            stored = conn.execute(text(
+                "SELECT job_id, excess_return FROM results ORDER BY job_id"
+            )).all()
+        assert [(row[0], row[1]) for row in stored] == [(job_id, None) for job_id in ids]
+        assert all(_finite_metric(value) is None for value in (float("nan"), float("inf"), -float("inf")))
 
     def test_list_pagination_multi_page_and_nulls(self, client, app, tmp_path):
         """QRE-SAAS-RESULTS-PAGINATION-002：真 SQL 分页的翻页不重叠 + NULL 排序语义。"""
@@ -1880,6 +1919,8 @@ def test_results_list_does_not_load_full_chart_data():
     assert 'row["chart_data"]' not in block, (
         "api_results_list 不得再从结果行里读整个 chart_data"
     )
+    assert "ORDER BY r.excess_return " in block, "超额排序必须使用真实派生列"
+    assert "ORDER BY NULLIF(r.chart_data" not in block, "禁止查询期从 JSONB 重复提取排序键"
     # 排序/分页/计数必须下推 Postgres：单请求内存只与 page_size 成正比，
     # 与用户名下记录总数无关。一旦退回 Python 排序 + 切片，OOM 会复发。
     assert "LIMIT :limit OFFSET :offset" in block, (

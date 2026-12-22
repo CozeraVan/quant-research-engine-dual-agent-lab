@@ -1,5 +1,23 @@
 # Implementation Brief
 
+## 2026-12-22 分红源数据与股息率因子增量补齐
+
+> 用户指示跳过未就绪的第二台 Worker 并继续其他主线。只处理分红/股息链路，不改QRE引擎、权限和行情；上游写库在本Brief获得明确授权，仅限既有官方入口。
+
+1. 已只读确认 `dividend_yield_3y_avg` 实际已存在并约1510万非空、最新因子日2026-12-21，旧路线图的“因子未复现”已过时；真实缺口是 `fundamentals.dividend` 停在2026-10-23。
+2. 先用000001.SZ/600519.SH只读API确认Tushare可返回新分红（600519除息日至12-18），再用quant_ts既有 `sync_core_layer.py --incremental --interface dividend` 全量逐股幂等补数；不写自定义表、不删除或UPDATE旧行。
+3. 备份审计前后计数、最新日期与失败汇总；只有分红同步退出0且部分失败为空，才用 indicators 官方 `scripts/panel_factors_daily.py --only value_size` 对增量区间重算。
+4. 用SQL检查最新日覆盖、抽样股票独立复算和日更衔接；记录第二台Worker暂缓决定。代码和文档变更不自动commit。
+
+## 2026-12-22 回测记录超额收益排序真实列
+
+> 设计：`docs/superpowers/specs/2026-12-22-results-excess-sort-index-design.md`。采用可空真实列、回传写入和受控回填，不改收益值或接口合同。
+
+1. 先以失败测试锁定：`/api/results` 不再按 JSONB 表达式排序，结果回传同步写 `results.excess_return`，非法/缺失值为 NULL，NULL 次序与分页不变。
+2. `cloud_schema.sql` 新增可空数值列和用户+超额+job 复合索引；`api_result_meta`与旧单包`api_report_result_legacy`均从同一chart metrics安全提取并写入，列表仅替换排序键。
+3. 跑结果列表、上传、权限与 SaaS 定向回归；生产先备份和计数，再加列、同源回填、逐值审计、建索引，最后部署应用。
+4. 对比生产同参数排序结果、执行计划和耗时，验证健康与权限；更新 04/05/09/10/11/14，人工验收后再申请提交。
+
 ## 2026-12-22 会话认证安全加固
 
 > 设计：`docs/superpowers/specs/2026-12-22-session-auth-hardening-design.md`。采用新会话哈希+旧会话惰性迁移，不批量改生产库。

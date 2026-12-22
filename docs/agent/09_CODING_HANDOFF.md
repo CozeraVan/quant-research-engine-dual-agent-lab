@@ -1,5 +1,18 @@
 # Coding Handoff
 
+## 2026-12-22 quant_ts 分红日更与源补齐
+
+- 改动quant_ts：`handlers/core_layer_handler.py`将dividend移至ANN_RANGE并支持`ann_day`按ann_date调用；`AnnRangeHandler.run`改为显式start优先；`sync_core_layer.py`帮助文本同步；`sync_manager.py`新增`_sync_dividend_incremental`并接入日更第4b步；README更新。
+- 新测试`quant_ts/tests/test_core_layer_dividend.py`3项先RED后GREEN，全套50 passed。源10-01回填完成、主键重复0、抽样exact match，日更重跑幂等。官方value_size增量11-02～12-21已退出0（13.4min，208368行），最新股息率非空5575/总非空15109514；12个独立735交易日公式样本最大差6.94e-18，未来除息不计入。代码均未commit。
+
+## 2026-12-22 回测记录超额排序真实列
+
+- `cloud_schema.sql`新增可空`results.excess_return`和`(user_id,excess_return DESC NULLS FIRST,job_id DESC)`索引；`api_result_meta`用`_finite_metric`从同一chart metrics写入，非法/非有限值为NULL。
+- `/api/results`排序改用真实列，响应仍读原metrics；新增真实列、非法值和源码守卫测试，3项先RED后GREEN，相关222 passed。
+- 生产先备份schema和1453个派生值，SELECT同条件1436后UPDATE1436，审计差异0；同参数desc前20相等。执行1018.610ms→4.264ms，索引only scan/Heap Fetches=0。
+- 自审发现旧单包`api_report_result_legacy`也需写派生列，新增真实回传用例先RED（None≠0.25）后GREEN并同步补齐，避免新旧worker结果漂移。
+- 最终ECS回滚`/tmp/qre-deploy-20261222T025149Z.bak`，公网healthz=200、匿名results=401。最终完整回归**4146 passed、38 skipped、0 failed，1249.49s**；未commit/push。证据`.tmp/results-excess-sort-20261222/`。
+
 ## 2026-12-22 最终全量验收
 
 - `uv run pytest -q` = **4144 passed、38 skipped、0 failed，329.23s**。

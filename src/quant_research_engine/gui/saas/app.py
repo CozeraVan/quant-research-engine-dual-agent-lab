@@ -28,6 +28,7 @@ import gzip
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import secrets
@@ -61,6 +62,14 @@ DEFAULT_LEASE_MINUTES = 15
 JOB_KINDS = ("smoke", "full", "stock_pool")
 LIGHT_JOB_MINUTE_LIMIT = 6
 SYMBOL_DETAIL_MAX_GZIP_BYTES = 64 * 1024 * 1024
+
+
+def _finite_metric(value: Any) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
 
 
 def _read_symbol_detail_gzip(path: Path) -> bytes:
@@ -4782,12 +4791,13 @@ def create_saas_app() -> Flask:
             conn.execute(
                 text(
                     "INSERT INTO results (job_id, user_id, summary, chart_data, artifacts, "
-                    "data_until" + contract_cols + files_cols + ") "
+                    "data_until, excess_return" + contract_cols + files_cols + ") "
                     "VALUES (:jid, :uid, CAST(:summary AS jsonb), CAST(:chart AS jsonb), "
-                    "CAST(:artifacts AS jsonb), :data_until" + contract_vals + files_vals + ") "
+                    "CAST(:artifacts AS jsonb), :data_until, :excess_return" + contract_vals + files_vals + ") "
                     "ON CONFLICT (job_id) DO UPDATE SET "
                     "summary = EXCLUDED.summary, chart_data = EXCLUDED.chart_data, "
-                    "artifacts = EXCLUDED.artifacts, data_until = EXCLUDED.data_until"
+                    "artifacts = EXCLUDED.artifacts, data_until = EXCLUDED.data_until, "
+                    "excess_return = EXCLUDED.excess_return"
                     + contract_set + files_set
                 ),
                 {
@@ -4797,6 +4807,7 @@ def create_saas_app() -> Flask:
                     "chart": json.dumps(chart_data),
                     "artifacts": json.dumps(files),
                     "data_until": data.get("data_until"),
+                    "excess_return": _finite_metric((chart_data.get("metrics") or {}).get("excess_return")),
                     "contract": json.dumps(contract),
                     "result_files": json.dumps(result_files) if result_files is not None else None,
                 },
@@ -5006,13 +5017,14 @@ def create_saas_app() -> Flask:
                                 if contract_cols else "")
                 conn.execute(
                     text(
-                        "INSERT INTO results (job_id, user_id, summary, chart_data, artifacts, data_until"
+                        "INSERT INTO results (job_id, user_id, summary, chart_data, artifacts, data_until, excess_return"
                         + contract_cols + ") "
                         "VALUES (:jid, :uid, CAST(:summary AS jsonb), CAST(:chart AS jsonb), "
-                        "CAST(:artifacts AS jsonb), :data_until" + contract_vals + ") "
+                        "CAST(:artifacts AS jsonb), :data_until, :excess_return" + contract_vals + ") "
                         "ON CONFLICT (job_id) DO UPDATE SET "
                         "summary = EXCLUDED.summary, chart_data = EXCLUDED.chart_data, "
-                        "artifacts = EXCLUDED.artifacts, data_until = EXCLUDED.data_until"
+                        "artifacts = EXCLUDED.artifacts, data_until = EXCLUDED.data_until, "
+                        "excess_return = EXCLUDED.excess_return"
                         + contract_set
                     ),
                     {
@@ -5021,6 +5033,7 @@ def create_saas_app() -> Flask:
                         "chart": json.dumps(data.get("chart_data") or {}),
                         "artifacts": json.dumps(data.get("artifacts") or []),
                         "data_until": data.get("data_until"),
+                        "excess_return": _finite_metric(((data.get("chart_data") or {}).get("metrics") or {}).get("excess_return")),
                         "contract": json.dumps(contract),
                     },
                 )
@@ -5273,8 +5286,7 @@ def create_saas_app() -> Flask:
             # 与旧 Python 排序语义逐字对齐：desc 时 NULL 在前，asc 时 NULL 在后
             nulls = "FIRST" if order == "desc" else "LAST"
             order_by = (
-                "ORDER BY NULLIF(r.chart_data -> 'metrics' ->> 'excess_return', '')"
-                "::double precision " + direction + " NULLS " + nulls +
+                "ORDER BY r.excess_return " + direction + " NULLS " + nulls +
                 ", j.created_at DESC, j.id DESC"
             )
         else:

@@ -15,7 +15,7 @@
 | P7 | Alpha101 31（复用 alpha191 面板管线）→ factors.stock_daily_alpha101 | ✅ 2026-10-19 全量落库验收（1607 万行/5853 只/921 chunks，慢实现比对 max_abs_diff=0、rank 值域与 NaN 语义全过；VWAP 与 OHLC 同乘 adj_factor 同尺度，commit e35227b）；✅ P8 接入日更 |
 | P8 | 每日增量调度（panel_factors 接入 timer）+ 8080 纳管 | ✅ 2026-10-19 完成：`panel-factors-daily.timer`（每工作日 17:45，排在 minute-csv-ingest 17:20 后）驱动 indicators 侧 `scripts/panel_factors_daily.py`（watermark 幂等 + 串行子进程内存隔离 + pit→value/quality/growth 依赖门控 + 失败可重跑）；8080 纳管（PANEL_FACTOR_TABLES 登记为日更中、参与滞后判定与健康灯，TIMER_UNITS + daily_jobs「panel-factors」手动触发管线，列级对账由 EXPECTED_COLUMNS_SCRIPT 注入各模块权威列清单）；验证：2026-10-09 全市场单日复算 vs 存量全量值 20 股抽样逐值一致 + 连跑两次幂等（scripts/verify_p8_incremental.py）；首次追数（10-13~10-16，4 交易日）各步耗时 pit 1.3 / value_size 3.9 / quality 1.5 / growth 1.2 / liquidity 0.5 / risk 0.9 / alpha101 1.1 / channel_b 1.0 min，合计 ~11.4 min |
 
-**完成度：177/202（88%）已入库验收** = Momentum 20 + Reversal 3 + Value 11 + Size 3 + Quality 59 + Growth 15 + Liquidity 35 + Risk 25 + Alpha101 31。剩余 25 个为原方案口径裁剪项（含 dividend_yield_3y_avg 等 2 个待 dividend 回填），明细见 §口径裁剪与原清单。P0-P7 全部面板表与通道B 均已接日更（P8 收口）；NL 目录快照（configs/factor_catalog_llm.*）已于 2026-10-19 同步纳入 P4/P5/P7 新表。
+**完成度：177/202（88%）已入库验收** = Momentum 20 + Reversal 3 + Value 11 + Size 3 + Quality 59 + Growth 15 + Liquidity 35 + Risk 25 + Alpha101 31。剩余 25 个为原方案口径裁剪项，明细见 §口径裁剪与原清单。P0-P7 全部面板表与通道B 均已接日更（P8 收口）；NL 目录快照（configs/factor_catalog_llm.*）已于 2026-10-19 同步纳入 P4/P5/P7 新表。2026-12-22核查与闭环：`dividend_yield_3y_avg` 已在Value 11内入库，旧“等2个待dividend回填后复现”说法过时。dividend源表已从10-23补至公告日12-22（254303行），并改按`ann_date`日增量接入quant_ts日更；官方value_size区间重算完成，最新非空5575、总非空15109514，独立公式抽样误差≤6.94e-18。quant_ts代码待提交。
 
 ## 0.2 因子语义注册表维护纪律（2026-10-25 新增，QRE-GUI-FACTOR-REGISTRY-001）
 

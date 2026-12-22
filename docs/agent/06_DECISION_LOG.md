@@ -1,3 +1,14 @@
+### 2026-12-22: 硬件未配置前暂缓第二台家庭Worker（QRE-WORKER-B-DEFERRED）
+
+- Decision: 用户明确跳过第二台家庭Worker部署任务，当前先做其他主线；不实施全局heavy/high_turnover配额改造，也不把A/B槽位改成双Worker模式。
+- Verification: 现状SaaS只按job粒度SKIP LOCKED，无跨机器heavy总数上限；jobs只有light/heavy，无high_turnover分类。重启Worker B前须重新立项确认全局配额。
+
+### 2026-12-22: 超额排序采用可空真实列，不使用生成列（QRE-RESULTS-EXCESS-INDEX）
+
+- Decision: `results.excess_return`由结果回传与chart metrics同源写入，历史行受控回填；不用会重写大JSONB表的STORED生成列，也不继续JSONB表达式排序。
+- Verification: 生产1436行回填、17 NULL、差异0，同参数顺序一致；查询1018.610ms→4.264ms，复合索引Heap Fetches=0，相关222 passed。
+- Boundary: 只优化排序读取，summary/chart_data/收益值/API/UI不变；回滚应用即可恢复旧逻辑，新列对旧代码兼容。
+
 ### 2026-12-22: 会话哈希渐进迁移与 NL 主备缓存隔离（QRE-AUTH-NL-HARDENING）
 
 - Decision: 新Bearer只存域分离SHA-256，旧明文首次使用惰性迁移，不批量改生产会话；新增服务端logout。NL缓存按实际provider读写，未配置LLM不消耗配额。
