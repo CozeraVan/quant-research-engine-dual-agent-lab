@@ -1,3 +1,9 @@
+### 2026-12-22: 会话哈希渐进迁移与 NL 主备缓存隔离（QRE-AUTH-NL-HARDENING）
+
+- Decision: 新Bearer只存域分离SHA-256，旧明文首次使用惰性迁移，不批量改生产会话；新增服务端logout。NL缓存按实际provider读写，未配置LLM不消耗配额。
+- Rationale: 数据库泄露不再直接暴露新有效会话且老用户无感；主模型与备用模型语义/成本不同，不得共用缓存键。
+- Verification: 会话相关379 passed/14 skipped及真实浏览器退出；NL相关111+184 passed，均先红后绿并已部署。
+
 ### 2026-12-16: 全期读取采用股票序普通表验证，不直接替换Timescale（QRE-PERF-SYMBOL-LAYOUT）
 
 - Decision: 隔离普通表以`(ts_code,trade_date)`组织回测数据；验收通过后再设计通用副本，不直接改生产超表。

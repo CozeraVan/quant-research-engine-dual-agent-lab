@@ -1,3 +1,27 @@
+2026-12-22 全量验收完成：4144 passed、38 skipped、0 failed（329.23s）。NL旧测试按未配置免计次/真实唯一编译重写，临时库竞态复跑通过；提交门禁排除运行时token生成/读取误报，finalize check通过。五批安全加固均已部署，未真实支付、未全量回测、未commit/push。
+
+2026-12-22 结果解压与信号批处理已部署：个股gzip限制64MiB，watch_id提前校验杜绝半批提交。相关66 passed，ECS回滚`/tmp/qre-deploy-20261221T223538Z.bak`，未commit/push。
+
+2026-12-22 轻任务频次与因子权限闸已部署：冒烟/股票池每分钟6次，YAML股票池按tier因子限制，9090同源显示真实生效值与计数。相关243 passed/14 skipped，ECS回滚`/tmp/qre-deploy-20261221T223126Z.bak`，未commit/push。
+
+2026-12-22 Worker租约与上传恢复已部署：回队重置started_at，meta刷新心跳，断网status=None有限重试。上传/租约45 passed、worker相关88 passed。ECS回滚`/tmp/qre-deploy-20261221T222200Z.bak`，未commit/push。
+
+2026-12-22 NL主备缓存隔离与503计量已部署：缓存按实际provider读写，版本升至2026-12-22.1；未配置LLM不再扣次。新增测试先红后绿，NL相关111 passed、SaaS相关184 passed。ECS回滚`/tmp/qre-deploy-20261221T221721Z.bak`，未commit/push。
+
+2026-12-22 会话认证安全加固已部署：新会话只存SHA-256，旧明文惰性迁移；新增服务端logout及前端吊销，强制生产模式要求AUTH_SALT。相关379 passed/14 skipped，真实浏览器哈希+退出401通过。ECS回滚`/tmp/qre-deploy-20261221T220820Z.bak`，公网healthz=200、Agent API=404。未commit/push。
+
+2026-12-22 经典策略持续滚动恢复完成：94项幂等续跑至05:56成功结束，失败0；公网126/126均有tracking且data_until=2026-12-21，12-17停滞清零。客户端监视超时未中断系统服务，终态已独立复核。
+
+2026-12-22 Agent API测试夹具修复：完整回归65项失败均为创建app后才开config导致路由未注册；改为创建前env显式开启，定向81 passed。生产默认fail-closed不变，最终全量4131 passed、38 skipped、0 failed（727.42s）。
+
+2026-12-22 公测完整浏览器验收9/9通过，覆盖游客/登录、NL缓存、失败恢复、结果权限、反馈与9090运营、375px，JS错误0；修正测试种子手机号及NL桩用例，不改生产语义闸。SEO：sitemap133 URL，公开399 JSON/CSV=200，私有370=401。证据`.tmp/public-beta-ops/`。
+
+2026-12-22 IC object dtype修复已部署：输入先统一数值类型，raw/rank共用有效样本；新增Decimal及非数值回归测试先红后绿，评估相关50 passed；原始330股完整研究链preflight/eval/backtest全通过。ECS最终回滚`/tmp/qre-deploy-20261221T183537Z.bak`，本机worker/8081已重启，公网healthz=200、Agent API=404。未commit/push。
+
+2026-12-22 主线验收完成：生产healthz/new=200、Agent API=404、支付关闭；日水位12-21、因子green1570且异常0。隔离付费/会员/管理台90 passed，购买/结果/退款、冒烟确认与9090人工履约浏览器全过且JS错误0；股票池38 passed、Alpha191门禁25 passed、经典滚动24 passed/1 skipped。聚类330股延长至12-21仍仅3笔闭合交易，不策略化。公网126项经典有tracking但94项停12-17，用户授权后已执行`sudo systemctl start qre-showcase-roller.service`恢复幂等滚动，终态待复核。证据`.tmp/mainline-acceptance-20261222/`；未真实支付、未改生产数据、未全量回测、未提交。
+
+2026-12-22 外部 Round 1/Round 2 审查均通过，修复包已提交并推送 `f49781a`（`feat(saas): 完成付费内测审查与引擎生产化`）。本轮启动生产只读巡检、隔离付费内测验收、股票池/经典策略验收及研究时间外复核；不做第二台家庭 Worker，不发起真实支付、不修改生产用户数据、不跑全市场全期回测。
+
 2026-12-21 Round 2 精准返修完成：SMS跨窗口CASE重置修复永久429；Agent API缺省fail-closed；shift/pct_change/diff位置与periods参数静态非负校验；前端sl/tp/ts零值过滤对齐。真实PG回拨窗口测试通过，A+D=32 passed，指定四文件=113 passed。内测继续禁用raw并锁qfq，未改生产数据/真实支付/全量回测，未commit/push。
 
 2026-12-20 付费内测 Round 1 四批修复已部署：55号§5全部完成并逐项留证。A=15、B=73、C=129、D=152 passed，JS/静默与四批=89 passed/14 skipped；原33个失败用例所在9文件复跑214 passed；最终全量4121 passed/38 skipped/0 failed（600.70s）。公网healthz/new=200，Agent API=404，支付/Native关闭；9090人工收款工作台可用，worker=qfq+backtest_store、轻槽1、timer=18:10。未真实支付、未跑全市场回测、未commit/push，待Round 2。

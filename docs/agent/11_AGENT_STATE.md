@@ -19,6 +19,57 @@ This file is the source of truth for single-agent workflow recovery.
 > 32 项远期/挂起任务（来自 §7、§8 N1–N4、§11.4/§11.7 与 19/20/21/22 专项文档）。
 > 只报 A–E 会让用户误以为「挂起任务又不见了」——已因此被质疑多次，禁止再犯。
 
+### 2026-12-22 全量验收与安全加固收官（DONE，待提交）
+
+- 最终4144 passed、38 skipped、0 failed（329.23s），finalize check通过。五批加固均已部署，长期文档已同步。
+- 未真实支付、未全量回测、未修改生产用户数据、未commit/push；等待用户人工验收和提交决定。
+
+### 2026-12-22 结果解压与信号批处理（已部署，待提交）
+
+- gzip解压上限64MiB，watch_id提前校验杜绝半批写入。相关66 passed，ECS回滚`/tmp/qre-deploy-20261221T223538Z.bak`。未commit/push。进入最终全量验收与文档收尾。
+
+### 2026-12-22 轻任务频次与因子权限（已部署，待提交）
+
+- 冒烟/股票池每分钟6次，YAML股票池按tier因子限制，9090同源显示。相关243 passed/14 skipped，ECS回滚`/tmp/qre-deploy-20261221T223126Z.bak`。未commit/push。下一项结果读取与信号批处理。
+
+### 2026-12-22 Worker 租约与上传恢复（已部署，待提交）
+
+- 回队重置started_at，meta刷新heartbeat，断网status=None有限重试。相关45+88 passed，ECS回滚`/tmp/qre-deploy-20261221T222200Z.bak`。未commit/push。下一项轻任务频次与因子权限。
+
+### 2026-12-22 NL 主备缓存与 503 计量（已部署，待提交）
+
+- 缓存按实际provider隔离并升级版本；未配置LLM不扣次。相关111+184 passed，ECS回滚`/tmp/qre-deploy-20261221T221721Z.bak`。未commit/push。下一项Worker租约与上传恢复。
+
+### 2026-12-22 会话认证安全加固（已部署，待提交）
+
+- 新会话哈希、旧明文惰性迁移、服务端logout、前端吊销和生产盐fail-closed完成。相关379 passed/14 skipped，真实浏览器哈希+退出401通过。
+- ECS回滚`/tmp/qre-deploy-20261221T220820Z.bak`，公网healthz=200、Agent API=404、匿名logout=200。未commit/push。下一项NL缓存与失败计量。
+
+### 2026-12-22 经典策略持续滚动恢复（DONE）
+
+- 94项幂等续跑于05:56以0退出，失败0；公网126/126 tracking且data_until=2026-12-21。客户端监视超时未影响系统服务，终态监视与独立API复核通过。
+
+### 2026-12-22 Agent API 测试夹具（已修复，最终回归DONE）
+
+- 默认fail-closed后旧测试创建app时才开config导致65项404；已在创建前env显式开启，定向81 passed。生产默认0不变，最终全量 **4131 passed、38 skipped、0 failed，727.42s**。
+
+### 2026-12-22 公测完整浏览器验收（DONE）
+
+- 真实Chromium 9/9通过，六类上下文JS错误0，证据`.tmp/public-beta-ops/browser-evidence.json`。
+- 测试种子手机号和NL stub用例已修正，不改生产语义；sitemap133 URL，公开399报告可下载，私有370仍401。
+
+### 2026-12-22 IC object dtype 修复（已部署，待提交）
+
+- IC输入数值类型归一修复完成，raw/rank共用有效样本；TDD先红后绿，评估相关50 passed；原330股preflight/eval/backtest完整链路通过。
+- ECS最终回滚`/tmp/qre-deploy-20261221T183537Z.bak`，本机worker/8081已重启，公网healthz=200、Agent API=404。未commit/push；经典滚动后台继续。
+
+### 2026-12-22 付费内测审查收官（DONE）与本轮验收（DONE，1项运维待权限）
+
+- 外部 Round 1/Round 2 均通过；`f49781ad88ea369d772d809f2c310adf17df665f` 已提交并推送 `origin/perf/backtest-10x`。此前“未提交/待复审”均为历史状态。
+- 生产只读健康、支付与Agent API关闭，因子1570 green且滞后0。隔离付费内测、冒烟确认、9090人工履约浏览器均通过，JS错误0；股票池38 passed、Alpha191门禁25 passed。
+- 聚类330股扩展至12-21仍仅3笔闭合交易，不策略化；IC评估object dtype问题另列。汇总证据`.tmp/mainline-acceptance-20261222/evidence.json`。
+- **进行中**：用户已授权系统权限，`qre-showcase-roller.service`已恢复，正在幂等续跑94项12-17经典策略至12-21；完成后复核126项data_until与失败日志。未真实支付、未修改生产用户数据、未跑全市场全期回测；第二台家庭 Worker 与性能goal不恢复。
+
 ### 2026-12-21 付费内测 Round 2 精准返修（待最终放行，未提交）
 
 - 仅完成外部指定4项：SMS跨分钟/小时原子重置防永久429、Agent API缺省0、shift/pct_change/diff静态非负periods、前端tp/ts正值过滤。

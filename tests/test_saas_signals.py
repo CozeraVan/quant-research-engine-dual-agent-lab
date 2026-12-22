@@ -213,6 +213,19 @@ class TestWorkerSignalApis:
         assert client.post("/api/worker/signals", json={"events": bad},
                            headers=WORKER_HEADERS).status_code == 400
 
+    def test_invalid_watch_id_rolls_back_entire_batch(self, client, app):
+        sid = self._seed_watch(client, app)
+        wid = client.get("/api/worker/watches", headers=WORKER_HEADERS).get_json()["watches"][0]["watch_id"]
+        events = [
+            {"watch_id": wid, "trade_date": "2026-10-03", "ts_code": "000001.SZ", "signal_type": "entry"},
+            {"watch_id": "invalid", "trade_date": "2026-10-03", "ts_code": "600519.SH", "signal_type": "exit"},
+        ]
+        response = client.post("/api/worker/signals", json={"events": events}, headers=WORKER_HEADERS)
+        assert response.status_code == 400
+        with app.extensions["saas_engine"].connect() as conn:
+            count = conn.execute(text("SELECT count(*) FROM signal_events")).scalar_one()
+        assert count == 0
+
 
 class TestListApiSignalAggregation:
     """模块二收编：策略列表 API 行内信号状态（watch/最近信号日统计/未读）。"""

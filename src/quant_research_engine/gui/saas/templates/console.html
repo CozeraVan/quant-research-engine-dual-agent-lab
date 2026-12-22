@@ -315,7 +315,7 @@
                'R2 分级：轻=单股小范围走专属槽位，重=板块/全市场') + metric('运行中', j.running) +
         metric('Worker 在线', w.online + ' / ' + w.total, '在线 / 已接入总数') +
         metric('待审因子', d.pending_factor_requests);
-      renderNlCompile(d.nl || {});
+      renderNlCompile(d.nl || {}, d.light_jobs || {});
       renderMembershipOps(d.membership_ops || {});
       renderPaymentAccess(d.payment_access || {});
       renderScopePolicy(d.scope_policy || {});
@@ -330,7 +330,7 @@
   }
 
   // --- QRE-SAAS-NL-A2A3 + R-ADMIN-001：自然语言编译限流/缓存（与执行同源） ---
-  function renderNlCompile(nl){
+  function renderNlCompile(nl, lightJobs){
     var el = document.getElementById('ov-nl');
     if (!el) return;
     function num(v){ return (v === null || v === undefined) ? '—' : v; }
@@ -338,6 +338,8 @@
       metric('游客每日编译', num(nl.guest_daily) + ' 次', '按 IP 计数，超限返回 403') +
       metric('会员每分钟编译', num(nl.member_minute) + ' 次', '会员每日不限，仅每分钟防突发；超限返回 429') +
       metric('管理员', nl.admin || '不限', 'admin 角色不占编译配额') +
+      metric('轻任务每分钟', num(lightJobs.minute_limit) + ' 次', '冒烟与股票池共用；超限返回 429') +
+      metric('轻任务本分钟', num(lightJobs.recent_minute) + ' 次', '当前自然分钟窗口内已创建的轻量任务数') +
       metric('缓存版本', nl.cache_version || '—', '覆盖提示词与因子目录；编译后处理变化时手动升级，升级后旧缓存自动失效') +
       metric('缓存条目', num(nl.cache_entries), '只缓存编译成功的结果；命中不调用大模型也不占配额') +
       metric('缓存累计命中', num(nl.cache_hits), '所有缓存条目的累计命中次数') +

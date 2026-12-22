@@ -167,6 +167,14 @@ class TestDaemonUploadRetry:
         assert fail_calls and fail_calls[0]["error_class"] == "result_upload_http_413"
         assert [c for c in calls if isinstance(c, list) and c and c[0] == "_sleep"] == []
 
+    def test_transport_error_is_retried_before_success(self, monkeypatch):
+        fail_calls: list[dict] = []
+        calls: list = []
+        daemon = self._daemon([CloudError("connection reset", None), {"status": "completed"}], fail_calls, calls)
+        self._run(daemon, monkeypatch)
+        assert fail_calls == []
+        assert ["_sleep", 5.0] in calls
+
 
 class TestDaemonUploadFailure:
     """daemon 回传失败必须落终态。用最小假 client 捕获 fail() 调用参数。"""

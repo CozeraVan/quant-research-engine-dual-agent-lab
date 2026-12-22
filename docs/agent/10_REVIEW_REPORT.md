@@ -1,5 +1,72 @@
 # Review Report
 
+## 2026-12-22 全量验收最终自审
+
+- Review Status：PASS，无Required Fixes。最终4144 passed、38 skipped、0 failed，所有新增生产代码均经失败测试→最小实现→定向回归→部署。
+- 首轮失败没有掩盖：NL旧假设按新免计次规则修正，临时库竞态单独复跑；最终全绿与finalize check真实退出码均已读取。
+- 生产健康与公网功能保持，真实商户支付、第二台Worker和性能goal未擅自恢复；未commit/push，等待用户验收。
+
+## 2026-12-22 结果读取与信号原子性自审
+
+- Review Status：PASS，无Required Fixes。gzip解压有明确内存上界，异常仍走既有安全路径；信号批处理无半批提交，权限和幂等不变。
+- 66项相关测试通过，已部署ECS和本机服务，未commit/push。
+
+## 2026-12-22 轻任务权限自审
+
+- Review Status：PASS，无Required Fixes。轻任务频次原子限制，幂等重放不重复计次；股票池与正式回测共用因子策略来源，9090执行/展示同源。
+- 243项相关测试通过，已部署ECS和本机服务，未修改生产用户数据、未commit/push。
+
+## 2026-12-22 Worker 租约与上传自审
+
+- Review Status：PASS，无Required Fixes。重试获得全新执行窗口，meta心跳与上传硬超时口径一致；断网重试复用幂等续传，不放宽4xx终止边界。
+- 133项相关测试通过，已部署ECS和本机服务，未跑全量回测、未commit/push。
+
+## 2026-12-22 NL 缓存与计量自审
+
+- Review Status：PASS，无Required Fixes。主备缓存不再混用provider，内部元数据不进入API或缓存；其他compile_nl调用合同不变。
+- 未配置503不计次，真实业务失败仍计次，防刷配额语义未放宽。测试先红后绿，295项相关回归通过，已部署。
+
+## 2026-12-22 会话认证安全加固自审
+
+- Review Status：PASS，无Required Fixes。新会话不明文入库，旧会话兼容且惰性迁移，无需生产批量UPDATE；logout幂等且前端本地清除兜底。
+- 禁用账号过滤未弱化，OIDC/密码/短信共用同一建会话函数；盐强制只作用于显式生产模式。379项相关测试及真实浏览器退出通过。
+- 已部署ECS和本机服务，公网健康、Agent API和匿名logout符合预期；未读取真实token，未commit/push。
+
+## 2026-12-22 经典滚动恢复自审
+
+- Review Status：PASS。94项续跑全部成功、失败0，公网126/126追踪水位均为2026-12-21；无全期回测或用户数据改写。
+- 两小时客户端超时没有被误报为任务失败，实际systemd继续运行并以0退出；最终以服务状态、日志和公网API三方验收。
+
+## 2026-12-22 Agent API 测试夹具自审
+
+- Review Status：PASS。65项失败共享同一根因是路由创建时序，不是允许生产重新打开Agent API；只在测试app创建前显式开启。
+- 修正后81 passed，覆盖原失败文件与路由冻结合同；最终全量 **4131 passed、38 skipped、0 failed，727.42s**。
+
+## 2026-12-22 公测浏览器验收自审
+
+- Review Status：PASS。9个真实Chromium场景全过，覆盖权限、失败恢复、NL缓存、运营与移动端，六类上下文JS错误0，截图已复核。
+- 只调整隔离测试夹具，未放宽NL语义闸或修改生产代码。穿越缺shift仍正确拒绝，符合前视/信号合同。
+
+## 2026-12-22 IC object dtype 修复自审
+
+- Review Status：PASS，无Required Fixes。修复只在IC相关计算边界统一数值类型，不更改Pearson/rank IC定义、信号或收益口径；无效数值对不计入n。
+- 新测试先证明旧实现失败，再验证Decimal列可计算及raw/rank排除同一非数值样本；既有向量化对账等50项全过。原始330股完整研究链已实际跑通，未以单测代替真实复现。
+- ECS和本机服务已部署并健康检查通过，回滚点完整。未扩大研究结论、未跑全市场、未commit/push。
+
+## 2026-12-22 主线验收自审
+
+- Review Status：PASS（本轮验收范围），无新增代码Required Fixes。付费内测隔离全链、9090人工履约、股票池和Alpha191门禁均有测试及浏览器证据，未把模拟履约冒充真实支付。
+- 生产只读指标健康，因子1570 green且无滞后；支付/Agent API保持关闭。未读取或输出秘密，未修改生产用户数据，未跑全市场全期回测。
+- 聚类延长至12-21仍只有3笔闭合交易，结论保持证据不足，不用未平仓浮盈宣传有效。IC评估的object dtype问题已明确披露并跳过，不影响本次只统计交易回测，但后续IC研究需独立修复。
+- 经典运维：94项初始停12-17，用户授权后已恢复滚动，后台执行中；终态前不宣称全部恢复，完成后再次验收126项data_until。
+- `scripts/check-progress-docs.sh`与`git diff --check`通过。文档变更未提交，等待用户批准。
+
+## 2026-12-22 外部最终放行与提交记录
+
+- Review Status：PASS。外部 Agent 已完成 Round 2 验证并放行，用户指示提交；`f49781ad88ea369d772d809f2c310adf17df665f` 已推送到 `origin/perf/backtest-10x`。
+- 代码审查阶段无遗留 Required Fixes；真实商户收款仍不在放行范围，生产支付继续关闭。
+- 后续巡检或人工验收若发现新问题，必须作为新缺陷单独记录，不改写本轮通过结论，不以既有测试绿代替实际复现。
+
 ## 2026-12-21 Round 2 精准返修自审
 
 - Review Status：PASS（待外部最终放行），仅修指定4项，无已知Required Fixes，未commit/push。

@@ -335,8 +335,34 @@ class TestFailureNotCached:
         assert resp.status_code == 503
         assert resp.get_json()["code"] == "not_configured"
         assert _cache_rows(app) == []
-        rows = _rate_rows(app, "member_minute")
-        assert len(rows) == 1 and rows[0]["hits"] == 1
+        assert _rate_rows(app, "member_minute") == []
+
+
+class TestBackupProviderCache:
+    def test_backup_success_is_cached_under_actual_provider(self, client, app, llm, monkeypatch):
+        from quant_research_engine.gui import nl_compiler
+
+        _member(app)
+        monkeypatch.setenv("QRE_NL_LLM_BACKUP_BASE_URL", "https://backup.llm.test")
+        monkeypatch.setenv("QRE_NL_LLM_BACKUP_API_KEY", "backup-k")
+        monkeypatch.setenv("QRE_NL_LLM_BACKUP_MODEL", "backup-m")
+
+        def fail_primary_then_succeed(description, config, **kw):
+            llm.calls.append(config["model"])
+            if config["model"] == "m":
+                raise RuntimeError("primary unavailable")
+            return VALID_YAML
+
+        monkeypatch.setattr(nl_compiler, "call_llm", fail_primary_then_succeed)
+        first = _compile(client, "RSI 低于 30 买入，高于 70 卖出", MEMBER)
+        assert first.status_code == 200 and first.get_json()["cache_hit"] is False
+        rows = _cache_rows(app)
+        assert len(rows) == 1 and rows[0]["model"] == "backup-m"
+        assert "_llm_model" not in rows[0]["result"] and "_llm_base_url" not in rows[0]["result"]
+
+        second = _compile(client, "RSI 低于 30 买入，高于 70 卖出", MEMBER)
+        assert second.status_code == 200 and second.get_json()["cache_hit"] is True
+        assert llm.calls == ["m", "backup-m"]
 
 
 class TestConcurrency:

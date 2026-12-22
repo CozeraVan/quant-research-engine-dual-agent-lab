@@ -498,7 +498,7 @@ class WorkerDaemon:
                                                 on_batch=on_batch)
             except Exception as exc:
                 status = getattr(exc, "status", None)
-                retryable = isinstance(status, int) and status in _UPLOAD_RETRY_STATUSES
+                retryable = status is None or (isinstance(status, int) and status in _UPLOAD_RETRY_STATUSES)
                 if not retryable or index == attempts:
                     raise
                 backoff = _UPLOAD_RETRY_BACKOFF_S[index - 1]

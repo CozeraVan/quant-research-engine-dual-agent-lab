@@ -174,7 +174,7 @@ with sync_playwright() as p:
 
     # 2a) NL 编译（真实 UI 交互 + stub LLM）
     page_a.goto(f"{BASE}/saas/new", wait_until="networkidle")
-    page_a.fill("#nl-text", "MACD 金叉买入，死叉卖出")
+    page_a.fill("#nl-text", "收盘价大于 0 买入，小于 0 卖出")
     page_a.click("#nl-compile")
     page_a.wait_for_selector("#nl-result.ok", timeout=30000)
     assert "编译成功" in page_a.locator("#nl-status").text_content()

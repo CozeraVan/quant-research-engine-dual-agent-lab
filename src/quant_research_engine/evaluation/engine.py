@@ -256,7 +256,10 @@ class EvaluationEngine:
         for factor in factor_columns:
             for horizon in horizons:
                 forward_column = f"forward_return_{horizon}"
-                pair = frame[["trade_date", factor, forward_column]].dropna()
+                pair = frame[["trade_date", factor, forward_column]].copy()
+                pair[factor] = pd.to_numeric(pair[factor], errors="coerce")
+                pair[forward_column] = pd.to_numeric(pair[forward_column], errors="coerce")
+                pair = pair.dropna()
                 if pair.empty:
                     daily = pd.DataFrame(columns=["ic", "rank_ic"])
                 else:

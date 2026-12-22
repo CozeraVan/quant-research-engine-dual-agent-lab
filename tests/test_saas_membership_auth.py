@@ -426,3 +426,28 @@ class TestRegisterCode:
                                  "code": _code_for(app, phone)})
         assert good.status_code == 200, good.get_json()
         assert good.get_json()["token"]
+
+
+class TestSessionHardening:
+    def test_new_session_is_hashed_and_logout_revokes_it(self, client, saas_db):
+        registered = _register(client, "13800050001")
+        raw = registered["token"]
+        rows = _sql(saas_db, "SELECT id FROM sessions")
+        assert len(rows) == 1
+        assert rows[0]["id"] != raw and len(rows[0]["id"]) == 64
+        assert client.get("/api/saas/me", headers=_bearer(raw)).status_code == 200
+
+        logged_out = client.post("/api/saas/auth/logout", headers=_bearer(raw))
+        assert logged_out.status_code == 200 and logged_out.get_json()["ok"] is True
+        assert client.get("/api/saas/me", headers=_bearer(raw)).status_code == 401
+        assert client.post("/api/saas/auth/logout", headers=_bearer(raw)).status_code == 200
+
+    def test_legacy_plaintext_session_is_migrated_on_first_use(self, client, saas_db):
+        registered = _register(client, "13800050002")
+        raw = registered["token"]
+        _sql(saas_db, "UPDATE sessions SET id = :raw", raw=raw)
+        assert client.get("/api/saas/me", headers=_bearer(raw)).status_code == 200
+        rows = _sql(saas_db, "SELECT id FROM sessions")
+        assert rows[0]["id"] != raw and len(rows[0]["id"]) == 64
+        assert client.post("/api/saas/auth/logout", headers=_bearer(raw)).status_code == 200
+        assert client.get("/api/saas/me", headers=_bearer(raw)).status_code == 401

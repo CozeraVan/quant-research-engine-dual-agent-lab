@@ -447,6 +447,14 @@ class TestNlCompileConsole:
         assert d["nl"]["guest_daily"] == 42
         assert d["nl"]["member_minute"] == 9
 
+    def test_light_job_limit_matches_execution_and_real_count(self, client, app, monkeypatch):
+        from quant_research_engine.gui.saas import app as app_mod
+        headers, _ = _admin_headers(app)
+        monkeypatch.setattr(app_mod, "LIGHT_JOB_MINUTE_LIMIT", 6)
+        d = client.get("/api/saas/console/overview", headers=headers).get_json()
+        assert d["light_jobs"]["minute_limit"] == 6
+        assert d["light_jobs"]["recent_minute"] == 0
+
     def test_nl_counts_from_tables(self, client, app):
         headers, _ = _admin_headers(app)
         d = client.get("/api/saas/console/overview", headers=headers).get_json()

@@ -1,5 +1,76 @@
 # Task Handoff
 
+## 2026-12-22 全量验收与安全加固收官（DONE，待提交）
+
+- 最终全量 **4144 passed、38 skipped、0 failed，329.23s**。首轮1 failed/1 error分别为旧NL未配置扣次假设与临时库终止连接竞态；旧测试改为区分未配置免计次和真实唯一编译，临时库定向复跑通过。
+- `scripts/git-finalize-check.sh`排除`secrets.token_urlsafe`与`localStorage.getItem`两类运行时读取，不再把安全生成token误判为硬编码；最终门禁通过。
+- 会话、NL、Worker、轻任务、结果/信号五批加固均已部署；未真实支付、未跑全市场回测、未修改生产用户数据、未commit/push。下一工作日等待用户人工验收与提交决定。
+
+## 2026-12-22 结果解压与信号批处理（已部署，待提交）
+
+- 个股gzip读取增加64MiB解压上限，超限回退既有安全生成路径，避免压缩炸弹造成内存失控。
+- `watch_id`及数值字段全部在事务前校验，非法批次不再出现前几条已提交的半批写入；幂等事件约束不变。
+- 新增2项测试先红后绿，相关66 passed。ECS回滚`/tmp/qre-deploy-20261221T223538Z.bak`，本机worker/8081已重启。未commit/push。
+
+## 2026-12-22 轻任务频次与因子权限闸（已部署，待提交）
+
+- 登录用户冒烟/股票池共用每分钟6次，用户行锁防并发突破，admin不限；直接创建、通用smoke及保存池手动刷新均覆盖，幂等重放不额外计次。
+- 股票池YAML与保存池YAML复用`tier_policies`因子字段/表上限，堵绕过；条件单因子不变。
+- 9090展示同源每分钟限额与本分钟真实任务数。新增4项测试先红后绿，相关243 passed/14 skipped。
+- ECS回滚`/tmp/qre-deploy-20261221T223126Z.bak`，本机worker/8081已重启。未commit/push。
+
+## 2026-12-22 Worker 租约与上传恢复（已部署，待提交）
+
+- 租约过期回队现在重置`started_at`，避免重试立即触发6h硬超时；result/meta写入uploading同时刷新heartbeat与30min租约。
+- `status=None`的断网/连接重置纳入有限重试，服务端按upload_token幂等跳过已落盘文件；4xx分类与终止语义不变。
+- 新增3项测试先红后绿，上传/租约45 passed，worker相关88 passed。
+- ECS回滚`/tmp/qre-deploy-20261221T222200Z.bak`，本机worker/8081已重启。未commit/push。
+
+## 2026-12-22 NL 主备缓存隔离与 503 计量（已部署，待提交）
+
+- `compile_nl`仅在SaaS显式请求时返回实际provider元数据；缓存查找覆盖主/备key，成功结果按实际provider写入，内部元数据不向API或缓存结果泄露。缓存版本升至`2026-12-22.1`，旧污染项失效。
+- 未配置LLM提前返回503，不经过裁判、不消耗配额、不写缓存；其他业务失败计量不变。
+- 新增503不计次及备用provider缓存测试先红后绿，NL相关111 passed，SaaS/console相关184 passed。
+- ECS回滚`/tmp/qre-deploy-20261221T221721Z.bak`，本机worker/8081已重启。未commit/push。
+
+## 2026-12-22 会话认证安全加固（已部署，待提交）
+
+- 新登录/注册/OIDC会话仅存域分离SHA-256，原始Bearer只在响应返回；旧明文会话首次使用事务内惰性迁移，无批量生产更新。禁用用户继续由active门禁立即失效。
+- 新增幂等`POST /api/saas/auth/logout`，前端退出先吊销服务端会话再清本地token；强制生产密钥模式同时要求`SAAS_AUTH_SALT`。
+- 新增3项后端测试先红后绿，认证/权限/模板相关379 passed/14 skipped；真实Chromium验证新会话哈希和退出后401，JS错误0。
+- ECS回滚`/tmp/qre-deploy-20261221T220820Z.bak`，本机worker/8081重启；公网healthz=200、Agent API=404、匿名logout=200。未commit/push。
+
+## 2026-12-22 经典策略持续滚动恢复（DONE）
+
+- 用户授权系统权限后，`qre-showcase-roller.service`从CF-025起幂等续跑94项，最终于05:56完成，systemd `status=0/SUCCESS`，失败日志0。
+- 公网126/126项均有tracking且`data_until=2026-12-21`，停滞12-17项已清零。客户端监视两小时超时未中断系统服务，独立终态监视完成验收。
+
+## 2026-12-22 Agent API 测试夹具对齐 fail-closed（已修复）
+
+- 完整回归首轮65 failed/4066 passed，全部集中在Agent路由未注册，并非生产功能回归：Round 2默认关闭后，旧测试仍在`create_saas_app()`之后才写config，路由注册已结束。
+- `test_saas_agent_api.py`和`test_saas_job_endpoint_audit.py`改为创建app前以monkeypatch显式设`QRE_AGENT_API_ENABLED=1`；生产默认关闭不变。定向81 passed，最终全量 **4131 passed、38 skipped、0 failed，727.42s**。
+
+## 2026-12-22 公测完整浏览器验收（DONE）
+
+- 公测关键路径真实Chromium 9/9通过：游客/登录、NL编译与缓存、任务失败恢复、结果权限、反馈分类、9090运营与反馈流转、375px；六类上下文JS错误均0。证据`.tmp/public-beta-ops/browser-evidence.json`及截图。
+- 测试夹具修正：`seed.py`/`seed.json`旧22开头手机号改合法测试号；UI NL用例与stub语义对齐，语义闸拒绝穿越缺shift属正确行为，不改生产规则。
+- SEO只读：sitemap=200/133 URL，公开job399 report JSON/CSV=200，私有job370 report=401。
+
+## 2026-12-22 IC object dtype 最小修复（已部署，待提交）
+
+- `evaluation/engine.py::daily_corr` 先用 `pd.to_numeric(errors='coerce')` 统一 PostgreSQL Decimal/object 数值并过滤无效对，修复 `np.sqrt` 与 Decimal/float 运算异常；其他IC公式、信号与收益口径不变。
+- TDD：新增Decimal/object及非数值样本回归，先复现Decimal/float错误和raw/rank样本不一致，修后评估相关50 passed。原始330股聚类研究完整preflight+IC eval+backtest链路已跑通，产物`.tmp/job374-cluster-forward-20261222-full/`。
+- 已备份部署ECS，最终回滚`/tmp/qre-deploy-20261221T183537Z.bak`；本机worker/8081已重启，公网healthz=200、Agent API=404。未提交，经典滚动仍在后台独立执行。
+
+## 2026-12-22 复审收官与本轮验收（完成，经典滚动恢复中）
+
+- 外部 Round 1/Round 2 均已通过；完整修复包已提交并推送 `f49781ad88ea369d772d809f2c310adf17df665f`，分支 `perf/backtest-10x` 与远端一致。旧条目的“待复审/未提交”均为历史过程状态。
+- 生产只读：`/healthz`=200、Agent API=404、`/saas/new`=200；支付 enabled=false、Native 未配置；日水位 2026-12-21，因子 green=1570、lagging/red/stale/yellow=0；worker active、轻槽1/重槽2；磁盘余252G、内存余20GiB。
+- 隔离付费验收：支付/会员/管理台 90 passed；购买→单次核销→结果、会员与退款浏览器7项通过；冒烟找回/同参批准/拒绝3项通过；9090人工单次、会员、同参考号幂等、退款撤销与移动端5项通过，JS错误均0。未真实支付或改生产用户数据。
+- 股票池与调度相关38 passed；经典滚动器24 passed/1 skipped。公网126项均有tracking，初始仅32项到12-21、94项停12-17；用户授权后已执行 `sudo systemctl start qre-showcase-roller.service`，服务正在幂等续跑，完成后复核。
+- 聚类冻结330股扩展至2026-12-21，仍仅3笔闭合交易/3只有交易，证据不足、不策略化；`.tmp/job374-cluster-forward-20261222/forward_summary.json`。评估IC阶段因既有object dtype sqrt错误跳过，预检和回测完成，未掩盖该限制。
+- Alpha191门禁25 passed，`full_scale_allowed`继续false，未扩大全量。汇总证据 `.tmp/mainline-acceptance-20261222/evidence.json`。本轮未跑全市场全期回测、未修改生产数据、未提交文档变更。
+
 ## 2026-12-21 Round 2 精准返修（待最终放行，未提交）
 
 - 仅修外部指定4项：SMS窗口UPSERT原子重置、Agent API默认关闭、前视periods静态闸、前端tp/ts零值过滤；raw继续禁用，worker锁qfq。

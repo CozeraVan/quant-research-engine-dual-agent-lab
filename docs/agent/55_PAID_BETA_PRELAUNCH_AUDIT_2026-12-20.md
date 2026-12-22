@@ -124,3 +124,19 @@
 - Agent API / MCP 商业化与多维 SU 计费闭环（内测期关闭即可）
 - 北交所/科创板 200 股起步+1 股递增、历史分档印花税精确表、`shared_cash` 组合引擎大重构（若内测不主推 `shared_cash` 可先在 UI/文档明确范围与已知限制）
 - Redis 队列、OSS 迁移、完整 Prometheus/Grafana/Sentry 栈、`worker/sandbox.py` 全量容器化
+
+## 5.2 外部最终放行与提交（2026-12-22）
+
+- 外部 Agent 已完成 Round 2 验证并通过；用户随后明确批准 commit/push。
+- 全部 Round 1/Round 2 改动已提交为 `f49781ad88ea369d772d809f2c310adf17df665f` 并推送 `origin/perf/backtest-10x`。
+- 本结论仅放行代码审查，不等同批准真实收费；生产支付与 Agent API 继续关闭，worker 继续锁定 `qfq`。
+
+## 5.3 后续安全与稳定性加固（2026-12-22）
+
+- 会话：新Bearer仅哈希入库，旧明文惰性迁移；服务端logout、前端吊销和生产盐fail-closed完成。相关379 passed/14 skipped，浏览器退出验证通过。
+- NL：主备缓存按实际provider隔离，版本`2026-12-22.1`；未配置LLM不扣次。相关111+184 passed。
+- Worker：回队重置started_at、meta刷新心跳、断网有限重试。相关45+88 passed。
+- 轻任务：冒烟/股票池每分钟6次，YAML股票池按tier因子限制，9090同源显示。相关243 passed/14 skipped。
+- 结果/信号：gzip解压上限64MiB，watch_id事务前校验杜绝半批写入。相关66 passed。
+- 上述均已部署ECS和本机服务，未commit/push；真实商户支付仍不在范围内。
+- 最终全量 **4144 passed、38 skipped、0 failed，329.23s**，`scripts/git-finalize-check.sh`通过。

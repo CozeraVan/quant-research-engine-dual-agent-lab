@@ -68,6 +68,16 @@ def test_secret_key_is_stable_and_production_requires_configuration(monkeypatch)
         create_saas_app()
 
 
+def test_production_secret_mode_requires_auth_salt(monkeypatch):
+    from quant_research_engine.gui.saas import create_saas_app
+
+    monkeypatch.setenv("SAAS_SECRET_KEY", "test-only-stable-secret")
+    monkeypatch.setenv("SAAS_REQUIRE_SECRET_KEY", "1")
+    monkeypatch.delenv("SAAS_AUTH_SALT", raising=False)
+    with pytest.raises(RuntimeError, match="SAAS_AUTH_SALT"):
+        create_saas_app()
+
+
 def test_oidc_state_is_shared_and_one_time_across_app_workers():
     class FakeConn:
         def __init__(self):

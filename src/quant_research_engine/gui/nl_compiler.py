@@ -527,6 +527,7 @@ def compile_nl(
     queue_path: Path | None = None,
     db_url: str | None = None,
     env: dict[str, str] | None = None,
+    include_provider: bool = False,
 ) -> dict[str, Any]:
     """Compile a natural-language strategy description to a low-level YAML.
 
@@ -563,10 +564,12 @@ def compile_nl(
     prompt = description
     fix_attempts = 0
     outcome: dict[str, Any] | None = None
+    used_config: dict[str, str] | None = None
     for attempt in range(1 + MAX_FIX_RETRIES):
         for config_index, config in enumerate(configs):
             try:
                 raw = call_llm(prompt, config, http_post=http_post)
+                used_config = config
                 break
             except Exception as exc:
                 if config_index == len(configs) - 1:
@@ -661,6 +664,9 @@ def compile_nl(
         return result
 
     result = {"ok": True, "yaml": yaml_text}
+    if include_provider and used_config is not None:
+        result["_llm_model"] = used_config["model"]
+        result["_llm_base_url"] = used_config["base_url"]
     if corrections:
         warnings.append(format_corrections_note(corrections))
         result["corrections"] = corrections

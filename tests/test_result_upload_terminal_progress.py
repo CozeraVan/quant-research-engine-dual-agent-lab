@@ -197,3 +197,36 @@ class TestTerminalProgressOnCompleted:
                                  "message": "结果已回传"},
                            headers=WORKER_HEADERS)
         assert resp.status_code == 409
+
+
+class TestUploadLeaseLifecycle:
+    def test_meta_refreshes_heartbeat_and_upload_lease(self, client, app):
+        job_id = _create_job(client)
+        _lease(client)
+        files = [{"name": "a.csv", "size": 1, "sha256": hashlib.sha256(b"x").hexdigest()}]
+        response = client.post(f"/api/worker/jobs/{job_id}/result/meta", json={
+            "worker_id": "w1", "summary": {}, "chart_data": {}, "files": files,
+        }, headers=WORKER_HEADERS)
+        assert response.status_code == 200
+        with _get_engine(app).connect() as conn:
+            row = conn.execute(text(
+                "SELECT heartbeat_at, lease_expires_at FROM jobs WHERE id=:id"
+            ), {"id": job_id}).mappings().one()
+        assert row["heartbeat_at"] is not None
+        assert row["lease_expires_at"] is not None
+
+    def test_requeue_resets_started_at_for_fresh_execution_window(self, client, app):
+        job_id = _create_job(client)
+        _lease(client)
+        with _get_engine(app).begin() as conn:
+            conn.execute(text(
+                "UPDATE jobs SET started_at=now()-interval '7 hours', "
+                "lease_expires_at=now()-interval '1 second' WHERE id=:id"
+            ), {"id": job_id})
+        _lease(client)
+        with _get_engine(app).connect() as conn:
+            started = conn.execute(text(
+                "SELECT started_at FROM jobs WHERE id=:id"
+            ), {"id": job_id}).scalar_one()
+        from datetime import datetime, timedelta, timezone
+        assert started > datetime.now(timezone.utc) - timedelta(hours=1)

@@ -24,6 +24,7 @@ lease 过期且 attempts < max_attempts 的任务可被重新认领（自动回�
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import hmac
 import json
@@ -58,6 +59,38 @@ from quant_research_engine.security.yaml_guard import check_factor_limits
 
 DEFAULT_LEASE_MINUTES = 15
 JOB_KINDS = ("smoke", "full", "stock_pool")
+LIGHT_JOB_MINUTE_LIMIT = 6
+SYMBOL_DETAIL_MAX_GZIP_BYTES = 64 * 1024 * 1024
+
+
+def _read_symbol_detail_gzip(path: Path) -> bytes:
+    with gzip.GzipFile(fileobj=path.open("rb")) as stream:
+        data = stream.read(SYMBOL_DETAIL_MAX_GZIP_BYTES + 1)
+    if len(data) > SYMBOL_DETAIL_MAX_GZIP_BYTES:
+        raise ValueError("symbol detail decompressed size exceeds limit")
+    return data
+
+
+def _light_job_rate_response(conn: Any, uid: int):
+    """登录用户轻任务每分钟频率闸；用户行锁保证并发下不突破。"""
+    user = conn.execute(
+        text("SELECT role FROM users WHERE id=:uid FOR UPDATE"), {"uid": uid}
+    ).mappings().first()
+    if user is not None and user["role"] == "admin":
+        return None
+    recent = conn.execute(
+        text(
+            "SELECT count(*) FROM jobs WHERE user_id=:uid "
+            "AND kind IN ('smoke','stock_pool') AND created_at >= now()-interval '1 minute'"
+        ),
+        {"uid": uid},
+    ).scalar_one()
+    if recent >= LIGHT_JOB_MINUTE_LIMIT:
+        return jsonify({
+            "ok": False, "code": "light_job_rate_limited",
+            "error": f"轻量任务提交太频繁，请稍后再试（每分钟最多 {LIGHT_JOB_MINUTE_LIMIT} 次）",
+        }), 429
+    return None
 
 GUI_DIR = Path(__file__).resolve().parent.parent
 SAAS_TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
@@ -303,6 +336,22 @@ def _share_token_hash(app: Flask, token: str) -> str:
     return hashlib.sha256(f"share:{token}:{_auth_salt(app)}".encode()).hexdigest()
 
 
+def _session_token_hash(app: Flask, token: str) -> str:
+    return hashlib.sha256(f"session:{token}:{_auth_salt(app)}".encode()).hexdigest()
+
+
+def _create_session(conn: Any, app: Flask, user_id: int) -> str:
+    token = secrets.token_urlsafe(32)
+    conn.execute(
+        text(
+            "INSERT INTO sessions (id, user_id, expires_at) "
+            "VALUES (:token_hash, :uid, now() + make_interval(days => :days))"
+        ),
+        {"token_hash": _session_token_hash(app, token), "uid": user_id, "days": SESSION_TTL_DAYS},
+    )
+    return token
+
+
 def _dev_auth_enabled(app: Flask) -> bool:
     return str(_cfg(app, "SAAS_DEV_AUTH", "0") or "0") == "1"
 
@@ -330,14 +379,28 @@ def _current_user_id(app: Flask, engine: Engine) -> int | None:
     if auth.startswith("Bearer "):
         token = auth[len("Bearer "):].strip()
         if token:
-            with engine.connect() as conn:
+            token_hash = _session_token_hash(app, token)
+            with engine.begin() as conn:
                 row = conn.execute(
                     text(
                         "SELECT s.user_id FROM sessions s JOIN users u ON u.id = s.user_id "
-                        "WHERE s.id = :token AND s.expires_at > now() AND u.status = 'active'"
+                        "WHERE s.id = :token_hash AND s.expires_at > now() AND u.status = 'active'"
                     ),
-                    {"token": token},
+                    {"token_hash": token_hash},
                 ).first()
+                if row is None:
+                    row = conn.execute(
+                        text(
+                            "SELECT s.user_id FROM sessions s JOIN users u ON u.id = s.user_id "
+                            "WHERE s.id = :raw AND s.expires_at > now() AND u.status = 'active'"
+                        ),
+                        {"raw": token},
+                    ).first()
+                    if row is not None:
+                        conn.execute(
+                            text("UPDATE sessions SET id = :token_hash WHERE id = :raw"),
+                            {"token_hash": token_hash, "raw": token},
+                        )
             if row is not None:
                 return int(row.user_id)
             return None
@@ -1403,7 +1466,7 @@ def _reap_expired(conn: Any) -> None:
     conn.execute(
         text(
             "UPDATE jobs SET status = 'queued', leased_by = NULL, lease_expires_at = NULL, "
-            "heartbeat_at = NULL "
+            "heartbeat_at = NULL, started_at = NULL "
             "WHERE status IN ('leased','running','uploading') "
             "AND lease_expires_at < now() AND attempts < max_attempts"
             # 注：uploading + 已有 results 的行已被上一句置 failed（终态），
@@ -1656,6 +1719,8 @@ def create_saas_app() -> Flask:
         # 仅本地测试允许随机值；生产通过 SAAS_REQUIRE_SECRET_KEY=1 fail-closed。
         secret_key = os.urandom(24).hex()
     app.config["SECRET_KEY"] = secret_key
+    if os.environ.get("SAAS_REQUIRE_SECRET_KEY") == "1" and not os.environ.get("SAAS_AUTH_SALT"):
+        raise RuntimeError("生产环境必须配置 SAAS_AUTH_SALT")
     # P0-9（CR-2026-11-03，压测实测）：worker 一个产物文件一个 multipart part，
     # 全市场回测的 manifest 实测 1,537 part，超过 Flask 3.1 默认 MAX_FORM_PARTS=1000
     # 会被 werkzeug 直接 413，导致 42 分钟的计算一个 blob 都回传不了。
@@ -2135,11 +2200,24 @@ def create_saas_app() -> Flask:
         model = config["model"] if config else ""
         base_url = config["base_url"] if config else ""
         prompt = nl_compiler.build_system_prompt()
-        cache_key = nls.build_cache_key(
+        cache_candidates = [
+            (
+                candidate,
+                nls.build_cache_key(
+                    description=description, model=candidate["model"], base_url=candidate["base_url"],
+                    prompt=prompt, cache_version=nls.NL_COMPILER_CACHE_VERSION,
+                ),
+            )
+            for candidate in nl_compiler.nl_configs()
+        ]
+        cache_key = cache_candidates[0][1] if cache_candidates else nls.build_cache_key(
             description=description, model=model, base_url=base_url,
             prompt=prompt, cache_version=nls.NL_COMPILER_CACHE_VERSION,
         )
         prompt_hash = nls.prompt_fingerprint(prompt)
+        if config is None:
+            # 服务未配置不是用户编译尝试：不消耗配额、不调用裁判、不写缓存。
+            return jsonify(nl_compiler.compile_nl(description)), 503
 
         def _guest_limit_response():
             return jsonify({"ok": False, "code": "guest_nl_limit",
@@ -2194,26 +2272,28 @@ def create_saas_app() -> Flask:
             ops_ready = ops_support.ensure_ops_tables(engine)
             # 快路径：不加锁查缓存（命中不调用 LLM、不占配额）
             if config is not None and db_ready:
-                hit = nls.cache_lookup(engine, cache_key)
-                if hit is not None:
-                    # QRE-SAAS-PUBLIC-BETA-OPS：运营事件（尽力，失败不影响响应）
-                    if ops_ready:
-                        ops_support.record_nl_event(engine, ok=True, cache_hit=True,
-                                                    error_class=None, scope=nl_scope)
-                    return jsonify({**hit, "cache_hit": True})
+                for _, candidate_key in cache_candidates:
+                    hit = nls.cache_lookup(engine, candidate_key)
+                    if hit is not None:
+                        # QRE-SAAS-PUBLIC-BETA-OPS：运营事件（尽力，失败不影响响应）
+                        if ops_ready:
+                            ops_support.record_nl_event(engine, ok=True, cache_hit=True,
+                                                        error_class=None, scope=nl_scope)
+                        return jsonify({**hit, "cache_hit": True})
             # 同 key 事务级咨询锁：并发同 key 只调用一次 LLM，不同 key 不串行。
             # 配额与写缓存同在锁事务内（每次请求只占一个连接，避免嵌套取连接
             # 耗尽连接池）；正常返回即提交，编译失败同样计数。
             with engine.begin() as conn:
                 nls.advisory_lock(conn, cache_key)
-                hit = nls.cache_get(conn, cache_key)
-                if hit is not None:
-                    nls.cache_touch(conn, cache_key)
-                    # 运营事件与缓存命中同在锁事务内（同连接，避免嵌套取连接）
-                    if ops_ready:
-                        ops_support.record_nl_event_on(conn, ok=True, cache_hit=True,
-                                                       error_class=None, scope=nl_scope)
-                    return jsonify({**hit, "cache_hit": True})
+                for _, candidate_key in cache_candidates:
+                    hit = nls.cache_get(conn, candidate_key)
+                    if hit is not None:
+                        nls.cache_touch(conn, candidate_key)
+                        # 运营事件与缓存命中同在锁事务内（同连接，避免嵌套取连接）
+                        if ops_ready:
+                            ops_support.record_nl_event_on(conn, ok=True, cache_hit=True,
+                                                           error_class=None, scope=nl_scope)
+                        return jsonify({**hit, "cache_hit": True})
                 if not is_admin:
                     if uid is None:
                         # 游客：PG 原子计数（与锁同事务，编译失败也计数）；
@@ -2246,10 +2326,17 @@ def create_saas_app() -> Flask:
                     gate = _referee_gate()
                     if gate is not None:
                         return gate
-                result = nl_compiler.compile_nl(description)
+                result = nl_compiler.compile_nl(description, include_provider=True)
+                actual_model = result.pop("_llm_model", model)
+                actual_base_url = result.pop("_llm_base_url", base_url)
                 if result.get("ok") and config is not None and db_ready:
-                    nls.cache_store(conn, cache_key, description=description,
-                                    result=result, model=model,
+                    result_cache_key = next(
+                        (key for candidate, key in cache_candidates
+                         if candidate["model"] == actual_model and candidate["base_url"] == actual_base_url),
+                        cache_key,
+                    )
+                    nls.cache_store(conn, result_cache_key, description=description,
+                                    result=result, model=actual_model,
                                     prompt_hash=prompt_hash,
                                     cache_version=nls.NL_COMPILER_CACHE_VERSION)
                 # QRE-SAAS-PUBLIC-BETA-OPS：编译结果事件（与配额/缓存同事务；
@@ -2271,7 +2358,9 @@ def create_saas_app() -> Flask:
                     gate = _referee_gate()
                     if gate is not None:
                         return gate
-                result = nl_compiler.compile_nl(description)
+                result = nl_compiler.compile_nl(description, include_provider=True)
+                result.pop("_llm_model", None)
+                result.pop("_llm_base_url", None)
                 # 运营事件尽力补记（DB 故障回退路径，静默降级）
                 ops_support.record_nl_event(
                     engine, ok=bool(result.get("ok")), cache_hit=False,
@@ -2382,6 +2471,22 @@ def create_saas_app() -> Flask:
             name = f"股票池 {condition['left']} {condition['operator']} {condition['right']}"
             params = {"condition": condition}
             stored_yaml = "experiment:\n  name: stock_pool\n"
+        if yaml_text:
+            with engine.connect() as conn:
+                tier_row = conn.execute(
+                    text("SELECT tier,member_expire_at FROM users WHERE id=:uid"), {"uid": uid}
+                ).mappings().first()
+            factor_pol = _get_policy(app, engine, membership.effective_tier(
+                str(tier_row["tier"]) if tier_row else "member",
+                tier_row["member_expire_at"] if tier_row else None,
+            ))
+            limit_issues = check_factor_limits(
+                yaml_text,
+                max_fields=int(factor_pol.get("max_factor_fields", 20)),
+                max_tables=int(factor_pol.get("max_factor_tables", 3)),
+            )
+            if limit_issues:
+                return jsonify({"ok": False, "error": "；".join(limit_issues)}), 400
         idem = str(data.get("idempotency_key") or "").strip() or None
         _ensure_weight_class_column(engine)
         _ensure_quota_pool_column(engine)
@@ -2392,6 +2497,9 @@ def create_saas_app() -> Flask:
                 ), {"uid": uid, "k": idem}).first()
                 if existing is not None:
                     return jsonify({"ok": True, "job_id": existing.id, "deduped": True})
+            rate_limited = _light_job_rate_response(conn, uid)
+            if rate_limited is not None:
+                return rate_limited
             conn.execute(text("INSERT INTO users (id,phone) VALUES (:id,:phone) ON CONFLICT (id) DO NOTHING"),
                          {"id": uid, "phone": f"pending_{uid}"})
             strategy_id = conn.execute(text(
@@ -2488,6 +2596,22 @@ def create_saas_app() -> Flask:
             return jsonify({"ok": False, "error": str(exc)}), 400
         from quant_research_engine.stock_pool import pool_definition_hash
 
+        if kind == "yaml":
+            with engine.connect() as conn:
+                tier_row = conn.execute(
+                    text("SELECT tier,member_expire_at FROM users WHERE id=:uid"), {"uid": uid}
+                ).mappings().first()
+            factor_pol = _get_policy(app, engine, membership.effective_tier(
+                str(tier_row["tier"]) if tier_row else "member",
+                tier_row["member_expire_at"] if tier_row else None,
+            ))
+            limit_issues = check_factor_limits(
+                str(definition.get("strategy_yaml") or ""),
+                max_fields=int(factor_pol.get("max_factor_fields", 20)),
+                max_tables=int(factor_pol.get("max_factor_tables", 3)),
+            )
+            if limit_issues:
+                return jsonify({"ok": False, "error": "；".join(limit_issues)}), 400
         definition_hash = pool_definition_hash(kind, definition)
         _ensure_saved_stock_pool_tables(engine)
         with engine.begin() as conn:
@@ -2565,6 +2689,10 @@ def create_saas_app() -> Flask:
         uid = _current_user_id(app, engine)
         if uid is None:
             return jsonify({"ok": False, "error": "未登录"}), 401
+        with engine.begin() as conn:
+            rate_limited = _light_job_rate_response(conn, uid)
+            if rate_limited is not None:
+                return rate_limited
         result = _enqueue_saved_pool_refresh(engine, pool_id, uid)
         if result is None:
             return jsonify({"ok": False, "error": "股票池不存在"}), 404
@@ -3342,14 +3470,7 @@ def create_saas_app() -> Flask:
                 ),
                 {"p": phone, "h": _password_hash(password, salt)},
             ).mappings().one()
-            token = secrets.token_urlsafe(32)
-            conn.execute(
-                text(
-                    "INSERT INTO sessions (id, user_id, expires_at) "
-                    "VALUES (:token, :uid, now() + make_interval(days => :days))"
-                ),
-                {"token": token, "uid": user["id"], "days": SESSION_TTL_DAYS},
-            )
+            token = _create_session(conn, app, user["id"])
         return jsonify({"ok": True, "token": token, "user": _jsonable(dict(user))})
 
     @app.post("/api/saas/auth/login")
@@ -3453,15 +3574,21 @@ def create_saas_app() -> Flask:
                 if user["status"] != "active":
                     return jsonify({"ok": False, "error": "账号已被禁用，请联系运营方"}), 403
                 conn.execute(text("UPDATE users SET last_login_at = now() WHERE id = :id"), {"id": user["id"]})
-            token = secrets.token_urlsafe(32)
-            conn.execute(
-                text(
-                    "INSERT INTO sessions (id, user_id, expires_at) "
-                    "VALUES (:token, :uid, now() + make_interval(days => :days))"
-                ),
-                {"token": token, "uid": user["id"], "days": SESSION_TTL_DAYS},
-            )
+            token = _create_session(conn, app, user["id"])
         return jsonify({"ok": True, "token": token, "user": _jsonable(dict(user))})
+
+    @app.post("/api/saas/auth/logout")
+    def api_auth_logout() -> Any:
+        auth = request.headers.get("Authorization", "")
+        token = auth[len("Bearer "):].strip() if auth.startswith("Bearer ") else ""
+        if token:
+            engine = _get_engine(app)
+            with engine.begin() as conn:
+                conn.execute(
+                    text("DELETE FROM sessions WHERE id = :token_hash OR id = :raw"),
+                    {"token_hash": _session_token_hash(app, token), "raw": token},
+                )
+        return jsonify({"ok": True})
 
     @app.post("/api/saas/auth/reset")
     def api_auth_reset() -> Any:
@@ -3496,15 +3623,7 @@ def create_saas_app() -> Flask:
     # --- 本地会话 ---
 
     def _session_for_user(conn: Any, user_id: int) -> str:
-        token = secrets.token_urlsafe(32)
-        conn.execute(
-            text(
-                "INSERT INTO sessions (id, user_id, expires_at) "
-                "VALUES (:token, :uid, now() + make_interval(days => :days))"
-            ),
-            {"token": token, "uid": user_id, "days": SESSION_TTL_DAYS},
-        )
-        return token
+        return _create_session(conn, app, user_id)
 
     def _user_from_oidc_claims(conn: Any, provider: str, claims: dict) -> Any:
         """通用 OIDC 主张 → users 行：按 (provider, sub) 关联 auth_identities。
@@ -3884,6 +4003,10 @@ def create_saas_app() -> Flask:
                     ),
                     {"id": uid, "phone": f"pending_{uid}"},
                 )
+                if kind == "smoke":
+                    rate_limited = _light_job_rate_response(conn, uid)
+                    if rate_limited is not None:
+                        return rate_limited
                 # 登录自然月；新付费档按支付周期且仅 large 任务扣次
                 quota_row = _quota_user_row(conn, uid)
                 # admin 不限测试次数（运营/开发者账号）；限额参数化读 tier_policies
@@ -4483,19 +4606,16 @@ def create_saas_app() -> Flask:
             price = ev.get("price")
             try:
                 price = None if price is None else float(price)
+                wid = int(ev.get("watch_id"))
             except (TypeError, ValueError):
-                return jsonify({"ok": False, "error": f"events[{i}].price 须为数值"}), 400
-            clean.append({"wid": ev.get("watch_id"), "td": td, "code": code,
+                return jsonify({"ok": False, "error": f"events[{i}] 数值或 watch_id 非法"}), 400
+            clean.append({"wid": wid, "td": td, "code": code,
                           "sig": sig, "price": price})
         engine = _get_engine(app)
         _ensure_signal_tables(engine)
         inserted = 0
         with engine.begin() as conn:
             for ev in clean:
-                try:
-                    wid = int(ev["wid"])
-                except (TypeError, ValueError):
-                    return jsonify({"ok": False, "error": "watch_id 须为整数"}), 400
                 res = conn.execute(
                     text("INSERT INTO signal_events (watch_id, trade_date, ts_code, signal_type, price) "
                          "VALUES (:wid, :td, :code, :sig, :price) "
@@ -4708,7 +4828,7 @@ def create_saas_app() -> Flask:
                 return jsonify({"ok": True, "status": "completed"})
             conn.execute(
                 text("UPDATE jobs SET status='uploading', upload_token=:tok, "
-                     "lease_expires_at = now() + interval '30 minutes' WHERE id=:id"),
+                     "heartbeat_at = now(), lease_expires_at = now() + interval '30 minutes' WHERE id=:id"),
                 {"tok": upload_token, "id": job_id},
             )
         return jsonify({"ok": True, "status": "uploading", "upload_token": upload_token})
@@ -5428,7 +5548,7 @@ def create_saas_app() -> Flask:
         detail_path = _find_symbol_detail(job_id, code)
         if detail_path is not None:
             try:
-                data = json.loads(gzip.decompress(detail_path.read_bytes()).decode("utf-8"))
+                data = json.loads(_read_symbol_detail_gzip(detail_path).decode("utf-8"))
             except (OSError, ValueError):
                 data = None
             # QRE-FACTOR-QFQ-ANCHOR-DATE：缺 factor_basis 的产物是「口径未知」的
@@ -5742,7 +5862,9 @@ def create_saas_app() -> Flask:
                     "count(*) FILTER (WHERE status IN ('leased','running','uploading')) AS running, "
                     "count(*) FILTER (WHERE status = 'completed' AND finished_at::date = now()::date) AS completed_today, "
                     "count(*) FILTER (WHERE status IN ('failed','expired') AND finished_at::date = now()::date) AS failed_today, "
-                    "count(*) FILTER (WHERE status IN ('failed','expired')) AS failed_total "
+                    "count(*) FILTER (WHERE status IN ('failed','expired')) AS failed_total, "
+                    "count(*) FILTER (WHERE kind IN ('smoke','stock_pool') "
+                    "AND created_at >= now()-interval '1 minute') AS light_recent_minute "
                     "FROM jobs"
                 )
             ).mappings().one()
@@ -5840,6 +5962,10 @@ def create_saas_app() -> Flask:
                         "workers_detail": workers_detail,
                         "guests": _jsonable(dict(guests)),
                         "pending_factor_requests": pending_factors, "server": server,
+                        "light_jobs": {
+                            "minute_limit": LIGHT_JOB_MINUTE_LIMIT,
+                            "recent_minute": int(jobs["light_recent_minute"]),
+                        },
                         # R-ADMIN-001：NL 限流/缓存与执行同源（常量即当前生效值）
                         "nl": {
                             "guest_daily": GUEST_NL_DAILY_LIMIT,

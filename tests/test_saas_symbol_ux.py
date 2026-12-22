@@ -694,3 +694,12 @@ class TestSymbolDetailArchiveFallback:
         resp = client.get(f"/api/results/{job_id}/symbols/000001", headers={"X-User-Id": "1"})
         assert resp.status_code == 404
         assert resp.get_json()["can_generate"] is True
+
+
+def test_symbol_gzip_reader_rejects_excessive_decompressed_size(tmp_path, monkeypatch):
+    from quant_research_engine.gui.saas import app as app_mod
+    path = tmp_path / "bomb.json.gz"
+    path.write_bytes(gzip.compress(b"x" * 128))
+    monkeypatch.setattr(app_mod, "SYMBOL_DETAIL_MAX_GZIP_BYTES", 32)
+    with pytest.raises(ValueError, match="decompressed size"):
+        app_mod._read_symbol_detail_gzip(path)

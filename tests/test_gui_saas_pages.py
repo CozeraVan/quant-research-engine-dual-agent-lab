@@ -2513,11 +2513,19 @@ class TestSaasNlCompileRoute:
                            json={"description": "MACD 金叉买入，死叉卖出"}).status_code == 503
         from quant_research_engine.gui.saas import app as saas_app
 
-        for _ in range(saas_app.GUEST_NL_DAILY_LIMIT - 1):
+        # 未配置服务不再消耗配额；随后配置桩模型，限流只统计真实编译尝试。
+        monkeypatch.setenv("QRE_NL_LLM_BASE_URL", "https://llm.test")
+        monkeypatch.setenv("QRE_NL_LLM_API_KEY", "k")
+        monkeypatch.setenv("QRE_NL_LLM_MODEL", "m")
+        monkeypatch.setattr("quant_research_engine.gui.nl_compiler.call_llm",
+                            lambda description, config, **kw: VALID_YAML)
+        monkeypatch.setattr("quant_research_engine.gui.nl_compiler._default_column_lookup",
+                            lambda db_url=None: None)
+        for i in range(saas_app.GUEST_NL_DAILY_LIMIT):
             client.post("/api/saas/nl/compile",
-                        json={"description": "MACD 金叉买入，死叉卖出"})
+                        json={"description": f"收盘价大于 0 买入，小于 0 卖出 变体{i}"})
         resp = client.post("/api/saas/nl/compile",
-                           json={"description": "MACD 金叉买入，死叉卖出"})
+                           json={"description": "收盘价大于 0 买入，小于 0 卖出 最终变体"})
         assert resp.status_code == 403
         assert resp.get_json()["code"] == "guest_nl_limit"
 

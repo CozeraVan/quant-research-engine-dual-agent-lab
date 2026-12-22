@@ -32,3 +32,31 @@ def test_vectorized_ic_matches_daily_corr_reference():
     assert np.isclose(row["mean_rank_ic"], daily["rank_ic"].mean(), rtol=0, atol=1e-14)
     assert row["ic_positive_rate"] == (daily["ic"] > 0).mean()
     assert row["rank_ic_positive_rate"] == (daily["rank_ic"] > 0).mean()
+
+
+def test_vectorized_ic_accepts_numeric_object_dtype():
+    from decimal import Decimal
+
+    frame = pd.DataFrame({
+        "trade_date": ["2026-01-01"] * 3 + ["2026-01-02"] * 3,
+        "factor": pd.Series([Decimal("1"), Decimal("2"), Decimal("3")] * 2, dtype=object),
+        "forward_return_3": pd.Series([Decimal("0.1"), Decimal("0.2"), Decimal("0.3")] * 2, dtype=object),
+    })
+    actual = EvaluationEngine()._build_ic_summary(frame, ["factor"], [3])
+    row = actual.iloc[0]
+    assert row["observation_dates"] == 2
+    assert np.isclose(row["mean_ic"], 1.0)
+    assert np.isclose(row["mean_rank_ic"], 1.0)
+
+
+def test_vectorized_ic_excludes_nonnumeric_values_from_raw_and_rank_samples():
+    frame = pd.DataFrame({
+        "trade_date": ["2026-01-01"] * 4 + ["2026-01-02"] * 4,
+        "factor": ["1", "2", "3", "0invalid"] * 2,
+        "forward_return_3": ["0.1", "0.2", "0.3", "0.4"] * 2,
+    })
+    actual = EvaluationEngine()._build_ic_summary(frame, ["factor"], [3])
+    row = actual.iloc[0]
+    assert row["observation_dates"] == 2
+    assert np.isclose(row["mean_ic"], 1.0)
+    assert np.isclose(row["mean_rank_ic"], 1.0)

@@ -39,7 +39,8 @@ EXPECTED_JOB_ID_GET_ROUTES = {
 }
 
 
-def test_job_id_get_routes_are_frozen() -> None:
+def test_job_id_get_routes_are_frozen(monkeypatch) -> None:
+    monkeypatch.setenv("QRE_AGENT_API_ENABLED", "1")
     app = create_saas_app()
     routes = {
         rule.rule

@@ -424,8 +424,11 @@ function showLoadFailure(root, retryFn){
   });
   var logout = document.getElementById('nav-logout');
   if (logout) logout.addEventListener('click', function(){
-    localStorage.removeItem(SAAS_TOKEN_KEY);
-    location.href = '/saas/login';
+    var token = localStorage.getItem(SAAS_TOKEN_KEY) || '';
+    fetch('/api/saas/auth/logout', {method:'POST', headers:token ? {'Authorization':'Bearer ' + token} : {}}).finally(function(){
+      localStorage.removeItem(SAAS_TOKEN_KEY);
+      location.href = '/saas/login';
+    });
   });
   window.addEventListener('resize', function(){ if (!menu.hidden) place(); });
   window.addEventListener('scroll', function(){ if (!menu.hidden) close(); }, {passive:true});

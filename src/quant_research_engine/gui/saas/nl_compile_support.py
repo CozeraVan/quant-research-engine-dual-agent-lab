@@ -27,7 +27,7 @@ from sqlalchemy.engine import Engine
 # 2026-11-03.1（CR-2026-11-03 NL 语义优化）：穿越语义口径变更（上穿/下穿/金叉/
 # 死叉必须带 .shift(1)）+ 新增编译后语义硬闸 + canonical YAML 规范化——旧口径
 # 缓存（把穿越事件降级成当日状态的 YAML）必须全部失效。
-NL_COMPILER_CACHE_VERSION = "2026-11-03.1"
+NL_COMPILER_CACHE_VERSION = "2026-12-22.1"
 
 SCOPE_GUEST_DAILY = "guest_daily"
 SCOPE_MEMBER_MINUTE = "member_minute"

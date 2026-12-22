@@ -52,7 +52,8 @@ def saas_db():
 
 
 @pytest.fixture()
-def app(saas_db):
+def app(saas_db, monkeypatch):
+    monkeypatch.setenv("QRE_AGENT_API_ENABLED", "1")
     app = create_saas_app()
     app.config["SAAS_DB_URL"] = f"postgresql+psycopg:///{saas_db}"
     app.config["SAAS_WORKER_TOKEN"] = WORKER_TOKEN

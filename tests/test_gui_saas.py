@@ -2209,3 +2209,34 @@ def test_saved_stock_pool_refresh_all_requires_worker_token(client, app):
     job_id = triggered.get_json()['jobs'][0]['job_id']
     job = client.get(f'/api/saas/jobs/{job_id}', headers={'X-User-Id': '1'}).get_json()['job']
     assert job['kind'] == 'stock_pool' and job['params']['saved_pool_id'] == pool_id
+
+
+def test_stock_pool_enforces_member_factor_limits(client, app):
+    from sqlalchemy import text
+    engine = app.extensions['saas_engine']
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE tier_policies SET max_factor_fields=3 WHERE tier='member'"))
+    app.extensions.setdefault('tier_policy_cache', {}).clear()
+    fields = "\n".join(f"    f{i}: factors.stock_daily_overlap_typical_price.ema_5" for i in range(4))
+    yaml_text = ("experiment:\n  name: too_many\ndata:\n  market_fields: [close]\n"
+                 f"  factor_fields:\n{fields}\nsignal:\n  entry: close > 0\n")
+    response = client.post('/api/saas/stock-pools', json={'strategy_yaml': yaml_text}, headers={'X-User-Id': '1'})
+    assert response.status_code == 400
+
+
+def test_stock_pool_submission_is_rate_limited_per_minute(client):
+    for _ in range(6):
+        response = client.post('/api/saas/stock-pools', json=_condition_payload(), headers={'X-User-Id': '1'})
+        assert response.status_code == 200
+    limited = client.post('/api/saas/stock-pools', json=_condition_payload(), headers={'X-User-Id': '1'})
+    assert limited.status_code == 429
+    assert limited.get_json()['code'] == 'light_job_rate_limited'
+
+
+def test_smoke_submission_is_rate_limited_per_minute(client):
+    for _ in range(6):
+        response = _create_job(client, kind='smoke')
+        assert response.status_code == 200
+    limited = _create_job(client, kind='smoke')
+    assert limited.status_code == 429
+    assert limited.get_json()['code'] == 'light_job_rate_limited'

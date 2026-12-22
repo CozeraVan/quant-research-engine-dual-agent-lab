@@ -1,5 +1,75 @@
 # Coding Handoff
 
+## 2026-12-22 最终全量验收
+
+- `uv run pytest -q` = **4144 passed、38 skipped、0 failed，329.23s**。
+- `test_gui_saas_pages.py`旧NL限流用例改为未配置免计次后以唯一描述触发真实编译；`test_saas_result_help.py`临时库错误定向复跑通过。
+- `scripts/git-finalize-check.sh`排除`secrets.token_urlsafe`与`localStorage.getItem`运行时模式，finalize check通过。未commit/push。
+
+## 2026-12-22 结果解压与信号批处理
+
+- 新`_read_symbol_detail_gzip`按64MiB+1读取并拒绝超限，复用原异常回退；信号watch_id提前转int，非法批次零写入。
+- 两项新测试先红后绿，相关66 passed。ECS回滚`/tmp/qre-deploy-20261221T223538Z.bak`，未commit/push。
+
+## 2026-12-22 轻任务频次与因子权限
+
+- `LIGHT_JOB_MINUTE_LIMIT=6`与`_light_job_rate_response`统一执行；用户行锁+最近分钟jobs计数，admin豁免。
+- `api_stock_pool_create`与保存池创建按tier复核YAML因子；`console.html`展示light_jobs限额/真实分钟计数。
+- 新增因子绕过、stock_pool/smoke限频与9090测试，相关243 passed/14 skipped。ECS回滚`/tmp/qre-deploy-20261221T223126Z.bak`，未commit/push。
+
+## 2026-12-22 Worker 租约与上传恢复
+
+- `_reap_expired`回队清`started_at`；`api_result_meta` uploading写`heartbeat_at=now()`；daemon对`status is None`按可重试传输错误处理。
+- 三项新测试先红后绿，相关45+88 passed。ECS回滚`/tmp/qre-deploy-20261221T222200Z.bak`，未commit/push。
+
+## 2026-12-22 NL 主备缓存与失败计量
+
+- `nl_compiler.compile_nl(include_provider=True)`才附实际模型/URL；其他调用方返回合同不变。SaaS编译后弹出内部键，按实际provider缓存，查找覆盖主备。
+- 未配置时提前503，不扣次；`NL_COMPILER_CACHE_VERSION=2026-12-22.1`。
+- 新测试先证明旧实现扣次且备用结果记主模型，修后NL相关111 passed、SaaS相关184 passed。ECS回滚`/tmp/qre-deploy-20261221T221721Z.bak`，未commit/push。
+
+## 2026-12-22 会话认证安全加固
+
+- `gui/saas/app.py`新增`_session_token_hash`和`_create_session`，三处建会话统一；`_current_user_id`先哈希后旧明文惰性迁移；新增logout。`base.html`退出先POST再清本地。
+- `SAAS_REQUIRE_SECRET_KEY=1`缺`SAAS_AUTH_SALT`拒启；生产既有配置未读取或输出。
+- 测试：`test_saas_membership_auth.py::TestSessionHardening`与盐fail-closed先RED→GREEN；相关379 passed/14 skipped。浏览器证据`.tmp/session-logout-browser-20261222/evidence.json`。
+- ECS回滚`/tmp/qre-deploy-20261221T220820Z.bak`，未commit/push。
+
+## 2026-12-22 经典滚动恢复验收
+
+- `sudo -n systemctl start qre-showcase-roller.service`后服务幂等续跑94项，05:56以0退出，失败日志0。
+- 公网API复核126/126 tracking且data_until=2026-12-21；客户端超时仅影响监视进程，systemd服务未中断，最终状态SUCCESS。
+
+## 2026-12-22 Agent API 测试开关夹具
+
+- 修改`tests/test_saas_agent_api.py`和`tests/test_saas_job_endpoint_audit.py`，在`create_saas_app()`之前设置测试环境开关；不改变生产默认0，也不改变功能代码。
+- 旧完整回归65项失败均为该夹具问题，定向复跑81 passed；最终全量 **4131 passed、38 skipped、0 failed，727.42s**。
+
+## 2026-12-22 公测浏览器验收夹具
+
+- `deploy/saas/public-beta-audit/seed.py`与生成`seed.json`使用合法测试手机号；`browser_audit.py`的NL UI输入与现有stub输出语义一致。均为隔离验收资产，不部署ECS、不改生产。
+- 完整9/9通过、六类JS错误0，证据`.tmp/public-beta-ops/browser-evidence.json`。首轮失败依次为旧手机号、种子生成源未同步、穿越输入与无shift桩冲突，均按真实错误逐项修正。
+
+## 2026-12-22 IC object dtype 修复
+
+- 改动仅`src/quant_research_engine/evaluation/engine.py`与`tests/test_evaluation_ic_performance.py`。`daily_corr`在矩公式前统一x/y为数值并dropna，避免Decimal/object进入除法和sqrt。
+- RED：Decimal用例在旧实现报类型错误，非数值用例另证明rank样本被污染；GREEN：评估相关50 passed。原330股全研究链已在`.tmp/job374-cluster-forward-20261222-full/`完成，未跳过eval。
+- 自审补充在`_build_ic_summary`入口统一转换并dropna，raw/rank共用有效样本且只转换一次。ECS最终回滚`/tmp/qre-deploy-20261221T183537Z.bak`；本机worker/8081重启active，公网healthz=200、Agent API=404。未commit/push。
+
+## 2026-12-22 主线验收证据与残留项
+
+- 未改业务代码；新增证据脚本 `.tmp/manual-payment-browser-20261222.py` 与汇总 `.tmp/mainline-acceptance-20261222/evidence.json`。隔离库均在结束后删除，截图已肉眼复核。
+- 验证：付费/会员/管理台90 passed；股票池/调度/冒烟38 passed；Alpha191 25 passed；经典滚动24 passed/1 skipped。付费购买、冒烟审核与9090人工履约真实Chromium均通过，JS错误0。
+- 聚类扩展产物 `.tmp/job374-cluster-forward-20261222/`，330股仅3笔闭合交易，不晋级。研究run跳过IC评估：既有`evaluation/engine.py::daily_corr`对object dtype执行np.sqrt报错；不属于策略有效证据，后续若需IC另立最小修复。
+- 经典运维：94/126经典项初始停12-17，用户授权后已通过systemd恢复幂等滚动，任务后台执行中，待终态复核126项data_until；未改生产用户数据。
+
+## 2026-12-22 最终提交基线
+
+- 外部复审已通过，Round 1+Round 2 全部改动以 `f49781ad88ea369d772d809f2c310adf17df665f` 提交并推送到 `origin/perf/backtest-10x`。
+- 本提交含 61 个文件、1951 行新增与 173 行删除；最终已知验证为全量 4121 passed/38 skipped，Round 2 指定四文件 113 passed。
+- 生产继续锁定 `qfq + backtest_store`、Agent API 与真实支付关闭。以下旧“未 commit/push”仅表示当时流水。
+- 本轮只做巡检、隔离验收和研究复核；发现缺陷时另起最小返修并记录测试/部署证据，不擅自提交。
+
 ## 2026-12-21 Round 2 精准返修（待最终放行，未提交）
 
 - 改动仅 `gui/saas/app.py`、`evaluation/signals.py`、`gui/saas/templates/new.html` 及 A/D 测试；SMS UPSERT跨窗口原子重置，Agent API缺省0，periods静态非负，tp/ts零值过滤。

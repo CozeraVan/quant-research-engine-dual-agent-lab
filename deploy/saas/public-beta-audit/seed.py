@@ -18,9 +18,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 DB = "qre_public_beta_audit"
 WORKER_TOKEN = "public-beta-ops-token"
-LOGIN_PHONE = "22644212509"      # 登录会员（user 1）
-OTHER_PHONE = "22644212508"      # 他人会员（user 2）
-ADMIN_PHONE = "22644212507"      # 管理员（user 9）
+LOGIN_PHONE = "13600000001"      # 登录会员（user 1）
+OTHER_PHONE = "13600000002"      # 他人会员（user 2）
+ADMIN_PHONE = "13600000009"      # 管理员（user 9）
 
 VALID_YAML = (
     "experiment:\n  name: audit\ndata:\n  market_fields: [close]\n"
