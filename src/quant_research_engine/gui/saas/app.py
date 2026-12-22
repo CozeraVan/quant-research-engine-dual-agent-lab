@@ -4276,7 +4276,7 @@ def create_saas_app() -> Flask:
             if kind == "full" and pol["daily_full_limit"] > 0 and used >= pol["daily_full_limit"]:
                 # 403 也要带会话 Cookie：迁移后的归属得让浏览器拿到
                 return _with_guest_cookie(app, (
-                    jsonify({"ok": False, "error": "游客每日可回测 1 次（今日已用完）。登录后每周期可测试 10 次"}),
+                    jsonify({"ok": False, "code": "quota_exceeded", "error": "游客每日可回测 1 次（今日已用完）。登录后每周期可测试 10 次"}),
                     403,
                 ), new_guest_sid)
 
@@ -4345,7 +4345,7 @@ def create_saas_app() -> Flask:
                         "ORDER BY created_at,id LIMIT 1 FOR UPDATE"
                     ), {"uid": uid}).mappings().first()
                     if entitlement is None:
-                        return jsonify({"ok": False, "error": quota_error or scope_issue}), 403
+                        return jsonify({"ok": False, "code": "quota_exceeded" if quota_error else "scope_limit", "error": quota_error or scope_issue}), 403
                     single_run_order_id = entitlement["order_id"]
                     quota_pool = "single"
             # 会员：按 (user_id, name) upsert 复用策略库行（QRE-SAAS-D3）

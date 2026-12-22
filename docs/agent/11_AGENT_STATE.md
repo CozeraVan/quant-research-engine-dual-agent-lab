@@ -1,5 +1,9 @@
 # Agent State
 
+## 2026-12-22 当前焦点：收款链路推进（已提交收尾）
+
+- 前一批manual闭环+NL跨表已推送`a92b23a`。本轮S1模拟接口manual隔离与S2配额→购买→回跳已部署公网，全量4171 passed/0 failed/0 error，生产支付仍默认关闭。本轮S1/S2代码、测试、CR与文档**已获用户授权提交并推送**（2026-12-22收工提交）。
+
 ## 2026-12-22 当前焦点：个人收款闭环与NL跨表（待验收未commit）
 
 - 用户「批准都做」的个人收款自助manual闭环与NL唯一跨表纠错已完成并部署ECS（生产 `QRE_PAYMENT_ENABLED`/`QRE_MANUAL_PAYMENT_ENABLED` 均保持关闭，未真实收款）。代码**已获用户授权commit/push**。后续开通人工收款的配置键与收款码上传路径详见 `04_TASK_HANDOFF.md` 最新节（收款码静态目录映射：`src/quant_research_engine/gui/static/<名>` → `/static/<名>`）。

@@ -1,5 +1,12 @@
 # Coding Handoff
 
+## 2026-12-22 收款链路模拟隔离与购买回跳闭环（已部署并获授权提交）
+
+- 上一批个人收款manual闭环与NL跨表已提交推送`a92b23a`；本轮按用户「收款环节还没搞定，请你先进行代码上的推进」继续做纯代码推进，CR=`change_requests/CR-2026-12-22_payment_link_hardening_loop.md`。无schema变更，未开生产支付开关、未真实支付。
+- **S1 模拟接口边界与9090核对效率**：`payments.py` `simulate-pay`/`simulate-refund` 对 `channel=='manual'` 一律返回403（放在订单存在校验之后、原状态机分支之前；原 simulator 单的 expired/closed 409 与幂等行为不变）。自审调整：保留既有测试对 `native` 单在 simulator 开启时允许 simulate-pay 的约定（生产 `SAAS_PAYMENT_SIMULATOR` 默认False已封死入口），真正堵死的是人工收款单绕过管理员确认/撤销。`membership.html` 对 manual fulfilled 订单输出静态字面量 `data-order-action='manual-refund-hint'`，`runOrderAction` 拦截后弹管理员退款指引，不再错调 `/simulate-refund`（其余非manual仍按 native `/refund` 与 simulator `/simulate-refund`）。`console.html` 9090待核对队列 `.mr-ref` 预填 `o.payer_ref`（跨单唯一查重仍生效），并突出显示订单尾8位参考尾号便于核对转账备注。
+- **S2 配额用尽→购买→回跳闭环**：`app.py` 提交回测配额/范围403响应新增 `code` 字段（`quota_exceeded`：游客与登录次数用尽；`scope_limit`：范围超限且 `single_full` 权益本可豁免的场景），`status=403` 与原 `error` 文案不变。`new.html` `createJob` 错误对象附 `status/code`；`pipeFailAt` **保留原签名 `(i, msg)`**（测试正则锁定）用 `arguments[2]` 读取可选 `purchaseHint`，仅当 `e.code` 命中上述两者时追加固定链接到 `/saas/membership?sku=single_full&next=/saas/new` 与套餐页。`membership.html` 新增 `safePurchaseNext`（仅允许 `/saas/` 开头、非 `//`、不含反斜杠的站内路径，防开放重定向）与 `autoOpenPurchaseFromQuery`（`loadPurchaseAvailability` 拿到真实products后执行一次：目标 sku `can_purchase` 才触发对应购买按钮 `.click()` 弹协议确认，用户仍需手动勾协议并手动建单；不可购买只改提示不弹窗），`completePaymentOrder` 将「开始回测」href 设为安全 `next`（默认 `/saas/new`）。
+- **部署与验证**：部署 `payments.py/app.py` 及 `membership.html/console.html/new.html`，回滚副本 `/tmp/qre-deploy-20261222T140241Z.bak`。ECS侧自测公网 `healthz=200`，`/products` 仍返回 `enabled:false, can_purchase:false, manual_enabled:false`（默认关闭不变），页面含 `safePurchaseNext` 与 `purchaseHint`。
+
 ## 2026-12-22 个人收款自助闭环与NL跨表唯一纠错（已部署并获授权提交）
 
 - 用户指令「批准都做」，CR=`change_requests/CR-2026-12-22_manual_self_service_and_nl_crossfix.md`；商品价格未改，**未打开生产支付开关、未发起任何真实支付**。

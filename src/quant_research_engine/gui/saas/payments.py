@@ -508,6 +508,8 @@ def register_payment_routes(app) -> None:
             existing = load_order(conn, order_id, uid)
         if existing is None:
             return jsonify({"ok": False, "error": "订单不存在"}), 404
+        if existing["channel"] == "manual":
+            return jsonify({"ok": False, "error": "人工收款订单必须由管理员核对后确认，不支持模拟支付"}), 403
         if existing["status"] == "fulfilled":
             return jsonify({"ok": True, "order": dict(existing), "deduped": True})
         if existing["status"] != "pending":
@@ -1058,6 +1060,8 @@ def register_payment_routes(app) -> None:
             ), {"id": order_id, "uid": uid}).mappings().first()
             if order is None:
                 return jsonify({"ok": False, "error": "订单不存在"}), 404
+            if order["channel"] == "manual":
+                return jsonify({"ok": False, "error": "人工收款订单请由管理员在后台撤销退款，不支持模拟退款"}), 403
             if order["status"] == "refunded":
                 return jsonify({"ok": True, "order": dict(order), "deduped": True})
             if order["status"] != "fulfilled":

@@ -2048,3 +2048,9 @@ KIMI_CODE 布置，Step 5 实施（2026-10-25，用户批准按统一 Todo 推�
 - CR：`change_requests/CR-2026-12-22_manual_self_service_and_nl_crossfix.md`（用户「批准都做」）。
 - 验证命令：`uv run pytest tests/test_manual_payment_self_service.py tests/test_nl_cross_table_correction.py tests/test_membership_orders.py tests/test_prelaunch_round1_b.py tests/test_gui_factor_correction.py tests/test_nl_factor_pipeline.py tests/test_gui_saas_console.py tests/test_saas_membership_page.py -q`，加模板 JS 语法与静默失败守卫、灰字文案守卫，最终全量 `pytest -q`。
 - 生产顺序：先备份 ECS 文件与 `membership_orders` 结构 → 以 `postgres` 角色执行 3 个可空列 `ADD COLUMN IF NOT EXISTS` → `deploy-ecs.sh` 部署代码模板 → 验证公网默认仍关闭（`can_purchase=False`）与开关未开时不破坏原行为。**不擅自打开 `QRE_PAYMENT_ENABLED` / `QRE_MANUAL_PAYMENT_ENABLED`，不发起真实支付**，开关与收款码 URL 留给用户决定并配置后启用。
+
+## 2026-12-22 Brief：收款链路模拟隔离与购买回跳闭环
+
+- CR：`change_requests/CR-2026-12-22_payment_link_hardening_loop.md`（用户「先进行代码上的推进」）。
+- 验证：新增 `tests/test_payment_link_progression.py` 先RED后GREEN；跑 `test_manual_payment_self_service.py`、`test_gui_saas_console.py`、`test_membership_orders.py`、`test_saas_membership_page.py`、`test_gui_saas.py`、`test_gui_saas_pages.py`、模板JS与灰字守卫，再跑全量 `pytest -q`。
+- 部署：无 schema 变更（纯 py/html），备份后经 `deploy-ecs.sh` 部署并验证默认支付关闭不变；用户未说 commit 前不提交。

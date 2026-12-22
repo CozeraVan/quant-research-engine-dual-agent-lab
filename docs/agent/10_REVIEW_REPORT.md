@@ -1,5 +1,11 @@
 # Review Report
 
+## 2026-12-22 收款链路加固自审
+
+- **Review Status**：PASS（无Required Fixes；已部署ECS且生产默认支付关闭经接口核验；已获用户授权提交）。
+- **自审纠偏**：初版拟将 simulate-pay 限定仅 simulator 渠道，跑回归发现 `test_native_refund...` 与 `test_refund_request_failure...` 明确依赖模拟器开启时对 native 单代付的既有测试契约；调整为只禁止 `manual` 走模拟支付/退款（人工收款真实性红线），不改动既有测试约定。`pipeFailAt` 可选参数改 `arguments[2]` 以兼容测试对函数签名的正则抽取。
+- **测试与验证**：新增 `tests/test_payment_link_progression.py` 先RED（3 failed）后GREEN；中间一轮定向341 passed后仅剩 pipeFailAt 签名正则失败，修签名后100 passed（含node执行原函数逻辑）。最终全量 `uv run pytest -q` = **4171 passed, 38 skipped, 0 failed, 0 error（733.70s，EXIT=0）** 一次性全绿。
+
 ## 2026-12-22 个人收款闭环与NL跨表自审
 
 - **Review Status**：PASS（无Required Fixes；已部署ECS，默认支付关闭状态经生产接口核验；已获用户授权commit/push）。

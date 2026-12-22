@@ -1743,3 +1743,7 @@ No open questions remain.
 - 人工收款不新增订单状态枚举，沿用 `pending` 并加可空 `review_submitted_at/payer_ref/payer_note` 区分“待付款”与“待核对”，避免迁移状态 CHECK 约束；已交凭证的 manual 单豁免 TTL 过期，提交时延长expires_at至少72h。
 - 应用角色（非表owner）不做运行时 ALTER：`ensure_payment_tables` 保持表存在即缓存早退；新列一律由 `postgres` 角色增量迁移并写入 `cloud_schema.sql`。人工确认必须金额严格相等+`external_ref`跨单唯一，确认后复用 `fulfill_order` 同事务幂等发权益，admin之外任何接口都不能直接把 manual 单变为已支付。
 - NL 因子纠错只对“注册表唯一canonical且目标表真实含列”放开跨表自动改写（`via=registry_cross_table`），模糊/多候选跨表仍只给候选不改写，兼顾不卡死与不错配原则。
+
+## 2026-12-22 收款模拟接口边界与配额购买回跳决策
+
+- 人工收款（manual）订单禁止走 `simulate-pay/simulate-refund`（防止绕过管理员人工核对），而既有测试约定的 native+simulator 代付保留（生产 simulator 默认关闭已兜底）。配额拒绝引入机器可读 `code`（`quota_exceeded`/`scope_limit`），购买回跳 `next` 严格限制为站内 `/saas/` 相对路径防开放重定向，URL带sku也只弹协议框不自动建单。

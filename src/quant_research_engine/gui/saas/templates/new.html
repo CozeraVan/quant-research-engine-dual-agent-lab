@@ -1002,9 +1002,15 @@ function unknownYamlFactors(y){
 const pipeEl = $('#pipe');
 let pipeRunning = false;
 function pipeFailAt(i, msg){
+  const purchaseHint = arguments[2];
   const st = $('#pipe-' + i); st.classList.remove('doing'); st.classList.add('fail');
   const err = $('#pipe-err'); err.style.display = 'block';
   err.innerHTML = '<b>失败：</b>' + esc(msg) + '<br><span style="font-size:14.5px">已停留在当前步骤，修正后重新运行。</span>';
+  if (purchaseHint) {
+    err.innerHTML += '<div style="margin-top:10px;display:flex;gap:12px;flex-wrap:wrap;align-items:center">'
+      + '<a class="btn btn-primary btn-sm" href="/saas/membership?sku=single_full&next=/saas/new">购买单次全期全量（9.9元）→</a>'
+      + '<a class="inl" href="/saas/membership">查看会员套餐 →</a></div>';
+  }
 }
 // 非失败停留（QRE-SAAS-FIRST-SUCCESS-UX-001）：如冒烟前台等待超时——任务仍在
 // 后台执行，不写成策略失败、不自动提交全量，给任务页入口让用户自己看进度。
@@ -1069,7 +1075,11 @@ async function createJob(kind){
       params: buildParams(),
     }}, controller, async resp => {
       const d = await resp.json().catch(() => null);
-      if (!resp.ok || !d || !d.ok) throw new Error((d && d.error) || '提交失败（HTTP ' + resp.status + '）');
+      if (!resp.ok || !d || !d.ok){
+        const err = new Error((d && d.error) || '提交失败（HTTP ' + resp.status + '）');
+        err.status = resp.status; err.code = (d && d.code) || '';
+        throw err;
+      }
       return d.job_id;
     });
   } catch (e) {
@@ -1403,7 +1413,7 @@ async function startRun(){
     if (e.message !== 'unauthorized'){
       const doing3 = pipeEl.querySelector('#pipe-3.doing');
       const msg = String(e.message || e);
-      pipeFailAt(doing3 ? 3 : 2, msg);
+      pipeFailAt(doing3 ? 3 : 2, msg, e && (e.code === 'quota_exceeded' || e.code === 'scope_limit'));
       if (isGuest() && /游客|注册/.test(msg)) openGuestModal(msg);  // 403 中文提示回弹层 + 注册引导
       abort();
     }

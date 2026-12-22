@@ -653,11 +653,11 @@
         var info = o.review_submitted_at
           ? '<div>单号：' + esc(o.payer_ref || '—') + '</div><div>' + esc(o.payer_note || '') + '</div>'
           : '<span>用户尚未提交付款信息</span>';
-        return '<tr data-mrid="' + esc(o.id) + '"><td><code>' + esc(o.id) + '</code><br>用户 #' + esc(o.user_id) + '（' + esc(o.user_phone || '—') + '）</td>' +
+        return '<tr data-mrid="' + esc(o.id) + '"><td><code>' + esc(o.id) + '</code><br>尾号 <b>' + esc(String(o.id).slice(-8)) + '</b> · 用户 #' + esc(o.user_id) + '（' + esc(o.user_phone || '—') + '）</td>' +
           '<td>' + esc(o.sku) + '</td><td class="num">' + (Number(o.price_cents) / 100).toFixed(2) + '元</td>' +
           '<td>' + info + '</td><td>' + esc(o.review_submitted_at ? fmt(o.review_submitted_at) : '—') + '</td>' +
           '<td style="white-space:nowrap"><input type="number" class="mr-amt" value="' + Number(o.price_cents) + '" style="width:92px;margin-right:6px"> ' +
-          '<input type="text" class="mr-ref" maxlength="128" placeholder="收款参考号" style="width:165px"></td>' +
+          '<input type="text" class="mr-ref" maxlength="128" value="' + esc(o.payer_ref || '') + '" placeholder="收款参考号" style="width:165px"></td>' +
           '<td style="white-space:nowrap"><button class="btn-sm btn-primary mr-confirm" type="button">确认发权益</button> ' +
           '<button class="btn-sm mr-reject" type="button">驳回</button></td></tr>';
       }).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--ink)">当前没有待核对的人工收款订单</td></tr>';
