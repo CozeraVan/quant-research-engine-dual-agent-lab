@@ -1,5 +1,23 @@
 # Review Report
 
+## 2026-12-22 净值跟踪方案A与M0只读RC自审
+
+- **Review Status**：PASS（自审通过；已部署生产，已获用户授权commit/push，无Required Fixes）。
+- **安全与计费边界**：全程未发真实支付、未跑全市场回测、未改生产用户数据或会员价格。所有净值跟踪写操作校验本人strategy与本人completed/full基线、YAML安全闸与因子配额、batch模式与非追踪止损；非本人访问detail统一404。M0 RC由服务端重算且客户端`rc`无效，非租约持有者心跳409、迟到心跳不能覆盖终态`final`，非本人`api_get_job`返回404，公开分享/经典只读路径不附带内部资源指标。
+- **自审发现并修复的真实缺陷（均已补测试或实测验证）**：
+  1. 生产schema与`cloud_schema.sql`的`max_nav_trackings`默认值回填最初写在guest/member种子INSERT之前，导致后插的starter/advanced/diamond拿到默认0；已移到所有tier种子INSERT之后并复测默认矩阵。
+  2. Worker `importlib`加载`scripts/showcase_roller.py`未先写`sys.modules`，真实干跑触发`@dataclass`注解解析`NoneType.__dict__`报错（单测mock掩盖）；已预注册并补真实加载单测。
+  3. 用5股真实batch run（`20261102T093631924251`，基线2026-10-30）隔离干跑真实库：成功推进36个交易日到2026-12-21，`promote`前正式状态文件不存在、`promote`后存在，第二次运行复用状态推进0行且冻结权益锚点不变。
+  4. daemon向测试注入的严格签名`FakeClient.heartbeat/fail`无条件多传`resource_usage=None`导致既有测试失败；改为仅快照非None时才传关键字参数，兼容旧桩。
+  5. `job.html`换绑/开启按钮回调避免引用后置`const statusEl`（早退分支TDZ隐患），改为回调内直接取DOM；inline JS语法检查与静默失败守卫测试通过。
+- **回归证据**：第一轮全量`4157 passed / 1 failed`（唯一失败即FakeClient fail签名问题，第二轮已通过）。第二轮全量`4151 passed / 8 failed`（`test_worker_tmp_cleanup`已通过；8个失败经定位全部因本机定时`run_daily.py`持有`/tmp/qre-market-refresh.lock`触发heavy槽日更排他闸暂缓，及`test_stock_pool`两次查询间实时库正在写入导致63≠66，非代码回归）；交叉核对：这8个环境敏感用例（7个slot_budget与1个stock_pool）在第一轮全量中均已通过，而`test_worker_tmp_cleanup`在第二轮全量已通过，所有新增nav/RC测试在两轮全量中均通过。日更链式进入`panel_factors_daily.py`后仍持生产锁，故对`test_worker_slot_budget.py`用`QRE_SCHEDULING_LOCK_PATH=/tmp/qre-test-isolated-refresh.lock`做与生产锁隔离的复跑：10 passed in 2.23s；而`test_stock_pool.py`在刚才日更静默窗口自动复跑（输出`/tmp/qre_post_daily_retest.log`）中全部通过（该轮26 passed中6 failed全部为slot_budget）。至此两轮全量出现过的所有失败用例（FakeClient fail签名、`test_worker_tmp_cleanup`、`test_stock_pool.py`、`test_worker_slot_budget.py`）在最终代码上均已逐一验证通过，非代码回归。
+
+## 2026-12-22 磁盘隔离与研究/提案自审
+
+- Review Status：PASS（测试基础设施与研究记录），未commit/push。隔离只针对路由测试，原overview_backtests函数测试继续真实验证计算与缓存，不以全局禁止du掩盖功能。
+- 全量4147 passed/38 skipped/0 failed（486.08s），确认无du子进程，时长由1249.49s降2.57倍。研究失败前两次（env、无selection续跑）如实保留，正式run-r1零入选不作策略有效或回测绩效结论。
+- 57号QRE Credits方案为现行评审稿，56号已标历史替代；两者均未实施，不与51号合同混淆。57号算术和锚点已校验，外部引用均为官方页面；待用户确认6项推荐决策后再进入实施与部署验收。
+
 ## 2026-12-22 分红源与日更阶段自审
 
 - Review Status：PASS，无Required Fixes。按ann_date单日调用经真实API与DB核对，显式start不会被30天回溯覆盖，upsert为on_conflict_do_nothing不改旧行，主任务失败隔离。

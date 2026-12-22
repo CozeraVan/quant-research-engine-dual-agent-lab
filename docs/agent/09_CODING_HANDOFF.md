@@ -1,6 +1,25 @@
 # Coding Handoff
 
-## 2026-12-22 quant_ts 分红日更与源补齐
+## 2026-12-22 净值跟踪方案A与M0只读RC实施（已部署并获用户授权提交）
+
+- **范围**：用户批准「按A来做，价格暂定不动」，落地58号方案A净值跟踪槽位与57号§8A M0只读RC监测/展示。月费（29.9/69.9/199元）、回测次数/SU分池、支付开关完全未改；9.9元扩展槽未建商品未接订单，仅价格页提示文案注明后续可扩展。
+- **schema**：`deploy/saas/cloud_schema.sql`新增`tier_policies.max_nav_trackings`（仅首次加列写默认guest0/member1/paid6/starter2/advanced6/diamond20）、`strategy_nav_trackings`、`strategy_nav_tracking_daily`与`job_resource_metrics`（含aguhuice授权DO块）。`membership.py`同步`POLICY_INT_KEYS`与默认档，`nav_tracking.py`保留`ensure_nav_tables`懒自愈，`rc_pricing.py`保留`ensure_resource_table`懒自愈。
+- **API与权限**：`app.py`新增`/saas/nav-tracking`页面与`/api/saas/nav-trackings`系列（list/create/detail/pause/resume/refresh/rebind）及内部`/api/saas/internal/nav-trackings/refresh-all`（worker token保护）。开启/恢复/创建均在`users`行锁`FOR UPDATE`事务内按`_get_policy`检查active槽位；`_rebind_usage`按自然月计数（每月上限4次，同策略同基线幂等不计次）。9090`/api/saas/console/policies`读写支持`max_nav_trackings`并清60s策略缓存；`console.html`新增「净值跟踪槽位」列与`?`提示（0=无槽位）。`/api/saas/membership`的`tiers`同步返回该字段。
+- **任务与结果隔离**：`enqueue_nav_job`生成`kind='nav_tracking'`、`weight_class='light'`、`priority=-5`、`quota_pool='nav_track'`任务并按`(nav_tracking_id,binding_version)`去重在途job；`app.py classify_job_weight`与`worker/capacity.py job_tier`均把`nav_tracking`归为light。`api_result_meta`在写`results`与`record_shadow_usage`之前分流到`apply_nav_job_result`（upsert日线、更新freeze/last字段、置job completed），版本不符/paused/归属不符标completed并忽略，不写`results`、不进`/api/results`历史、不占配额。
+- **Worker链路**：`scripts/showcase_roller.py`扩展`RolledDay`（`entry_date/entry_price/bars_held/pending_sell/events`）并在`aggregate_portfolio`输出`events`，新增`freeze_state_to_dict/from_dict/advance_freeze_state`。`worker/nav_tracking.py`负责执行器与候选状态文件（`QRE_NAV_STATE_DIR`，默认`/home/van/qre-outputs/nav_tracking_states`）；候选文件只在daemon收到meta `status='completed'`后由`promote_state_candidate`（防路径越界）原子替换正式文件；状态JSON额外保存基线锚点`base_freeze_date/base_freeze_equity/base_benchmark_close`，多次推进分母不变。
+- **M0只读RC**：`worker/resource_usage.py`（`ResourceTracker`按`(pid,starttime)`跟踪`/proc`进程树RSS与`read_bytes`/`rchar`）接入`slots.py::execute_job_subprocess`（每5s写沙箱`resource_live.json`，最终附`payload['resource_usage']`，异常挂`exc.resource_usage`）；`daemon.py`心跳读取该快照（存在才传`resource_usage`参数）并失败透传；`client.py`放开heartbeat/fail/report_result透传。SaaS `rc_pricing.py`按`rc-v1`（`S_ref=8205.775`、100取整、最低5000、M0固定discount=1.0）在服务端重算，绝不采用客户端`rc`；`job_resource_metrics`按`seq`单调更新且`final`不被live覆盖，终态`TR`取`summary.total_trade_count`。`api_get_job`仅对登录本人/admin返回`job.resource_usage`（含`billing='simulation_not_charged'`），公开share/showcase路径不带该字段。
+- **前端入口**：新增`nav_tracking.html`（槽位、新建、跟踪卡、净值折线、最近10日明细与成交、暂停/恢复/补算/换绑）；`base.html`用户菜单与`_records_body.html`加入口；`strategy.html`新增净值跟踪卡（下拉已完成full job）；`job.html`在结果操作区新增「开启净值跟踪」按钮（仅full）与「资源消耗」卡（每10s轮询本人接口直至final，实时暂估/最终实测/异常中断标签均标模拟未扣费）。全程未新增灰色小字备注，解释统一`tip-trigger`+`data-tip`。
+- **日更调度**：新增`scripts/refresh_nav_trackings.py`（支持`--limit/--dry-run`，POST内部refresh-all）与`deploy/scheduling/nav-tracking-daily.conf`，已安装到本机`/etc/systemd/system/panel-factors-daily.service.d/nav-tracking.conf`并`daemon-reload`（作为`panel-factors-daily`的`ExecStartPost`，排在因子日更之后，未手动触发全量跑批）。
+- **测试与自审补强**：新增`tests/test_nav_roller_incremental.py`、`test_nav_tracking_api.py`、`test_nav_tracking_worker.py`、`test_rc_pricing_m0.py`均先RED后GREEN；`tests/test_nav_tracking_worker.py`额外补真实`_load_roller()`加载测试（修复importlib未预注册`sys.modules`导致`@dataclass`报错的真实干跑bug）。
+- **部署**：生产备份在ECS `/tmp/qre-nav-rc-pre-20261222/`（schema+tier_policies数据）与`/tmp/qre-deploy-20261222T090047Z.bak`（12个替换前文件）。生产增量DDL文件`/tmp/qre_nav_rc_prod_ddl.sql`已执行并核对6档槽位与3张新表；公网`/healthz=200`、`/saas/nav-tracking=200`（含开启UI）、未登录`/api/saas/nav-trackings=401`、`/saas/membership`含新列。本机`qre-saas-worker`在0在飞任务时重启（新PID 183889）且`active`，日志无导入/连接错误；`panel-factors-daily` drop-in已生效。
+
+## 2026-12-22 回归磁盘隔离与后续研究
+
+- 已推送QRE`a7b39e0`与quant_ts`b94cb17`。新增未提交改动仅`tests/test_gui_admin.py`磁盘隔离及文档/56、57号Token会员提案（现行评审以57号为准）；原overview_backtests直接测试未mock。
+- 记录型测试先RED（du_calls捕获真实扫描）后GREEN，该文件61项1.64s；全套4147 passed/38 skipped/0 failed、486.08s（相较1249.49s快2.57倍）。
+- 研究正式目录`.tmp/factor-campaign-100-20261222/run-r1/`：selection.sha256已锁，0候选回测（alpha125低IC，small_cap截面IC样本0），属正常门禁结果。前两次未跑IC的目录保留未删，分别为env未配置和无selection resume拒绝。
+
+## 2026-12-22 quant_ts 分红日更与源补齐（已提交b94cb17）
 
 - 改动quant_ts：`handlers/core_layer_handler.py`将dividend移至ANN_RANGE并支持`ann_day`按ann_date调用；`AnnRangeHandler.run`改为显式start优先；`sync_core_layer.py`帮助文本同步；`sync_manager.py`新增`_sync_dividend_incremental`并接入日更第4b步；README更新。
 - 新测试`quant_ts/tests/test_core_layer_dividend.py`3项先RED后GREEN，全套50 passed。源10-01回填完成、主键重复0、抽样exact match，日更重跑幂等。官方value_size增量11-02～12-21已退出0（13.4min，208368行），最新股息率非空5575/总非空15109514；12个独立735交易日公式样本最大差6.94e-18，未来除息不计入。代码均未commit。

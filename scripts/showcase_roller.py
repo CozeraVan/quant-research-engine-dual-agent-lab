@@ -30,7 +30,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
@@ -323,6 +323,11 @@ class RolledDay:
     total_equity: float
     entries: int = 0
     exits: int = 0
+    entry_date: pd.Timestamp | None = None
+    entry_price: float | None = None
+    bars_held: int = 0
+    pending_sell: bool = False
+    events: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _row_flag(row: Any, column: str, profile: AShareMarketProfile) -> bool:
@@ -408,12 +413,17 @@ def roll_symbol(
         pending_sell_reason = "exit_signal" if state.pending_sell else None
 
     pending_buy_index: int | None = None
-    day_rows: list[tuple[pd.Timestamp, float, int, float, float]] = []
+    day_rows: list[tuple[Any, ...]] = []
     fills: dict[pd.Timestamp, list[int]] = {}  # trade_date -> [n_entries, n_exits]
+    fill_events: dict[pd.Timestamp, list[dict[str, Any]]] = {}
 
-    def _fill(ts: pd.Timestamp, slot: int) -> None:
+    def _fill(ts: pd.Timestamp, slot: int, order: Order) -> None:
         entry = fills.setdefault(ts, [0, 0])
         entry[slot] += 1
+        fill_events.setdefault(ts, []).append({
+            "ts_code": order.symbol, "side": order.side.value,
+            "price": float(order.price), "quantity": int(order.quantity),
+        })
 
     def _schedule_exit(index: int, row: Any) -> None:
         """出场信号/风控调度到下一 bar（与引擎 elif 链优先级一致）。"""
@@ -507,7 +517,7 @@ def roll_symbol(
                         quantity = buy_quantity
                         entry_pos = index
                         entry_price = price
-                        _fill(trade_date, 0)
+                        _fill(trade_date, 0, order)
                         pending_buy_index = None
 
         # 2. 持仓管理（待定出场执行 / 新出场调度）
@@ -548,7 +558,7 @@ def roll_symbol(
                     entry_price = None
                     pending_sell_index = None
                     pending_sell_reason = None
-                    _fill(trade_date, 1)
+                    _fill(trade_date, 1, order)
 
         # 3. 入场信号调度
         if quantity == 0 and pending_buy_index is None and bool(row["entry_signal"]) and index + 1 < n_rows:
@@ -557,15 +567,24 @@ def roll_symbol(
         # 4. 收盘估值
         mark_price = float(row[params.mark_price_column])
         market_value = quantity * mark_price
-        day_rows.append((trade_date, cash, quantity, market_value, cash + market_value))
+        cur_entry_date = working.iloc[entry_pos]["trade_date"] if entry_pos is not None else None
+        cur_bars_held = (index - entry_pos) if (entry_pos is not None and quantity > 0) else 0
+        day_rows.append((
+            trade_date, cash, quantity, market_value, cash + market_value,
+            cur_entry_date, entry_price, cur_bars_held, pending_sell_index is not None,
+        ))
 
     days: list[RolledDay] = []
-    for trade_date, cash_v, qty_v, mv_v, eq_v in day_rows:
+    for trade_date, cash_v, qty_v, mv_v, eq_v, ed_v, ep_v, held_v, ps_v in day_rows:
         n_entries, n_exits = fills.get(trade_date, [0, 0])
         days.append(RolledDay(
             trade_date=trade_date, cash=cash_v, quantity=qty_v,
             market_value=mv_v, total_equity=eq_v,
             entries=n_entries, exits=n_exits,
+            entry_date=pd.Timestamp(ed_v) if ed_v is not None else None,
+            entry_price=float(ep_v) if ep_v is not None else None,
+            bars_held=int(held_v), pending_sell=bool(ps_v),
+            events=list(fill_events.get(trade_date, [])),
         ))
     return days
 
@@ -626,6 +645,7 @@ def aggregate_portfolio(
             "n_positions": sum(quantity > 0 for quantity in quantities.values()),
             "n_entries": sum(day.entries for day in today.values()),
             "n_exits": sum(day.exits for day in today.values()),
+            "events": [ev for day in today.values() for ev in day.events],
         })
         previous_total = total_equity
     return rows
@@ -634,6 +654,123 @@ def aggregate_portfolio(
 # ---------------------------------------------------------------------------
 # 任务级滚动
 # ---------------------------------------------------------------------------
+
+
+def freeze_state_to_dict(state: FreezeState) -> dict[str, Any]:
+    return {
+        "freeze_date": pd.Timestamp(state.freeze_date).isoformat(),
+        "portfolio_total_equity": float(state.portfolio_total_equity),
+        "symbols": sorted(str(s) for s in state.symbols),
+        "equity_at_freeze": {k: float(v) for k, v in state.equity_at_freeze.items()},
+        "states": {
+            symbol: {
+                "symbol": s.symbol, "state_date": pd.Timestamp(s.state_date).isoformat(),
+                "cash": float(s.cash), "quantity": int(s.quantity),
+                "total_equity": float(s.total_equity),
+                "entry_date": pd.Timestamp(s.entry_date).isoformat() if s.entry_date is not None else None,
+                "entry_price": float(s.entry_price) if s.entry_price is not None else None,
+                "bars_held": int(s.bars_held), "pending_sell": bool(s.pending_sell),
+                "fresh": bool(s.fresh),
+            }
+            for symbol, s in sorted(state.states.items())
+        },
+    }
+
+
+def freeze_state_from_dict(data: dict[str, Any]) -> FreezeState:
+    states = {}
+    for symbol, raw in (data.get("states") or {}).items():
+        states[symbol] = SymbolState(
+            symbol=str(raw["symbol"]), state_date=pd.Timestamp(raw["state_date"]),
+            cash=float(raw["cash"]), quantity=int(raw["quantity"]),
+            total_equity=float(raw["total_equity"]),
+            entry_date=pd.Timestamp(raw["entry_date"]) if raw.get("entry_date") else None,
+            entry_price=float(raw["entry_price"]) if raw.get("entry_price") is not None else None,
+            bars_held=int(raw.get("bars_held") or 0),
+            pending_sell=bool(raw.get("pending_sell")), fresh=bool(raw.get("fresh", False)),
+        )
+    return FreezeState(
+        freeze_date=pd.Timestamp(data["freeze_date"]), states=states,
+        equity_at_freeze={k: float(v) for k, v in (data.get("equity_at_freeze") or {}).items()},
+        symbols={str(s) for s in (data.get("symbols") or list(states))},
+        portfolio_total_equity=float(data["portfolio_total_equity"]),
+    )
+
+
+def advance_freeze_state(
+    job: dict[str, Any],
+    store: Any,
+    state: FreezeState,
+    target_date: date,
+    *,
+    log: Any = print,
+    symbols: list[str] | None = None,
+) -> tuple[list[dict[str, Any]], FreezeState, dict[str, Any]]:
+    """从已提交的FreezeState推进到target_date，返回增量行与推进后的完整状态。"""
+    from quant_research_engine.data.assembler import ResearchFrameAssembler
+
+    after_date = pd.Timestamp(state.freeze_date).date()
+    if target_date <= after_date:
+        return [], state, {"job_id": job.get("job_id"), "note": "目标日期无需推进"}
+
+    roll_params, market_fields, spec, profile = build_roll_params(job)
+    assembler = ResearchFrameAssembler(store)
+    metadata = store.load_security_metadata(ts_codes=None)
+    meta_flags = metadata[["ts_code", "is_st", "is_suspended"]].copy()
+    if symbols is None:
+        active = _symbols_with_new_bars(store, after_date, target_date)
+        todo_symbols = sorted(active & state.symbols)
+    else:
+        todo_symbols = list(symbols)
+
+    new_days: dict[str, list[RolledDay]] = {}
+    new_states = dict(state.states)
+    for symbol in todo_symbols:
+        prev = state.states.get(symbol)
+        if prev is None:
+            win_start = state.freeze_date.date() + timedelta(days=1)
+            roll_state = None
+        else:
+            win_start = (prev.state_date - pd.Timedelta(days=SIGNAL_WARMUP_DAYS)).date()
+            roll_state = prev
+        frame = assembler.build(
+            ts_codes=[symbol], start=win_start, end=target_date,
+            market_fields=market_fields, factor_fields=spec.factor_fields,
+            include_metadata=False,
+        )
+        if frame.empty:
+            continue
+        frame = frame.merge(meta_flags, on="ts_code", how="left")
+        frame = frame.loc[frame["ts_code"].astype(str) == symbol]
+        days = roll_symbol(roll_state, frame, roll_params, profile)
+        days = [d for d in days if pd.Timestamp(d.trade_date).date() > after_date]
+        if not days:
+            continue
+        new_days[symbol] = days
+        last_day = days[-1]
+        new_states[symbol] = SymbolState(
+            symbol=symbol, state_date=pd.Timestamp(last_day.trade_date),
+            cash=float(last_day.cash), quantity=int(last_day.quantity),
+            total_equity=float(last_day.total_equity),
+            entry_date=(pd.Timestamp(last_day.entry_date) if last_day.entry_date is not None else None),
+            entry_price=(float(last_day.entry_price) if last_day.entry_price is not None else None),
+            bars_held=int(last_day.bars_held), pending_sell=bool(last_day.pending_sell), fresh=False,
+        )
+        log(f"  tracking {job.get('job_id')}: {symbol} 推进至 {pd.Timestamp(last_day.trade_date).date()}")
+
+    rows = aggregate_portfolio(new_days, state, roll_params.initial_cash)
+    new_date = pd.Timestamp(rows[-1]["trade_date"]) if rows else state.freeze_date
+    new_equity = float(rows[-1]["equity"]) if rows else float(state.portfolio_total_equity)
+    next_state = FreezeState(
+        freeze_date=new_date, states=new_states,
+        equity_at_freeze=state.equity_at_freeze, symbols=set(state.symbols),
+        portfolio_total_equity=new_equity,
+    )
+    return rows, next_state, {
+        "job_id": job.get("job_id"), "from_date": after_date.isoformat(),
+        "target_date": target_date.isoformat(), "rows_to_push": len(rows),
+        "last_date": new_date.date().isoformat(),
+    }
 
 
 def _build_profile(overrides: dict[str, Any] | None) -> AShareMarketProfile:

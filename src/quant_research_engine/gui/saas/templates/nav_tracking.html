@@ -1,0 +1,185 @@
+{% extends "base.html" %}
+{% block title %}净值跟踪 · A股回测台{% endblock %}
+{% block description %}锁定已完成回测的策略快照，在每日数据入库后增量推进组合净值与买卖记录。{% endblock %}
+{% block body %}
+<style>
+.nt-head{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.nt-slot{font-size:17px;font-weight:700;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 14px;background:var(--panel)}
+.nt-create{display:grid;grid-template-columns:minmax(220px,1.4fr) minmax(160px,1fr) auto;gap:14px;align-items:end}
+.nt-field label{display:block;margin-bottom:8px;font-weight:600;color:var(--ink)}
+.nt-field select,.nt-field input{width:100%}
+.nt-list{display:grid;gap:16px;margin-top:18px}
+.nt-item{border:1px solid var(--line);border-radius:10px;padding:18px;background:var(--panel)}
+.nt-item.focus{border-color:var(--accent,#2f6fed);box-shadow:0 0 0 2px rgba(47,111,237,.12)}
+.nt-item-head{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap}
+.nt-name{font-size:18px;font-weight:700;color:var(--ink)}
+.nt-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:14px 0}
+.nt-metric{border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.nt-metric-label{font-size:14px;color:var(--ink)}
+.nt-metric-value{font-size:20px;font-weight:700;color:var(--ink);margin-top:4px;font-variant-numeric:tabular-nums}
+.nt-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center}
+.nt-spark{margin-top:10px;width:100%;height:110px;display:block}
+.nt-detail{margin-top:14px;border-top:1px solid var(--line);padding-top:12px;overflow:auto}
+.nt-rebind{display:none;grid-template-columns:1fr 1fr auto;gap:10px;margin-top:12px;align-items:end}
+.nt-status-line{font-size:15px;color:var(--ink);margin-top:8px}
+@media(max-width:768px){.nt-create{grid-template-columns:1fr}.nt-create .btn{width:100%}.nt-rebind{grid-template-columns:1fr}.nt-actions .btn{flex:1 1 auto}}
+</style>
+<div class="wrap">
+  <div class="page-head nt-head">
+    <div>
+      <h1>净值跟踪</h1>
+      <p>锁定一次正式回测的策略与参数，日更后增量推进组合净值。</p>
+    </div>
+    <div class="nt-slot" id="nt-slot">槽位：加载中</div>
+  </div>
+
+  <section class="card" aria-label="开启新跟踪">
+    <h2>开启净值跟踪 <button type="button" class="tip-trigger" data-tip="净值跟踪占用会员槽位，不扣回测次数或SU，也不进入回测历史。自动日更基于锁定的基线策略YAML与参数增量推进；追踪止损或shared模式策略暂不支持。每自然月最多换绑4次，暂停后恢复不消耗换绑次数。结果仅为历史规则模拟跟踪，不构成投资建议。" aria-label="净值跟踪规则说明">?</button></h2>
+    <div class="nt-create">
+      <div class="nt-field">
+        <label for="nt-new-strategy">选择我的策略</label>
+        <select id="nt-new-strategy"><option value="">加载策略中…</option></select>
+      </div>
+      <div class="nt-field">
+        <label for="nt-new-base">基线任务号（可选）</label>
+        <input id="nt-new-base" type="number" min="1" placeholder="留空取最近完成的正式回测">
+      </div>
+      <button class="btn btn-primary" id="nt-create-btn" type="button">开启跟踪</button>
+    </div>
+    <div class="nt-status-line" id="nt-create-status" role="status"></div>
+  </section>
+
+  <div class="nt-list" id="nt-list"></div>
+</div>
+<script>
+(function(){
+  var focusId = new URLSearchParams(location.search).get('focus');
+  function esc(s){ var d=document.createElement('div'); d.textContent=(s==null?'':String(s)); return d.innerHTML; }
+  function pct(v){ return (v===null||v===undefined||isNaN(Number(v)))?'—':(Number(v)*100).toFixed(2)+'%'; }
+  function num(v){ return (v===null||v===undefined)?'—':Number(v).toLocaleString('zh-CN',{maximumFractionDigits:0}); }
+
+  function loadStrategies(){
+    return apiFetch('/api/saas/strategies',{redirectOn401:false}).then(function(r){return r.json();}).then(function(d){
+      var items = d.strategies || d.items || [];
+      var sel = document.getElementById('nt-new-strategy');
+      if (!items.length){ sel.innerHTML = '<option value="">暂无已保存策略（请先在策略库或回测页保存）</option>'; return; }
+      sel.innerHTML = '<option value="">请选择策略</option>' + items.map(function(s){
+        return '<option value="'+esc(s.id)+'">'+esc(s.name)+'（#'+esc(s.id)+'）</option>';
+      }).join('');
+    }).catch(function(e){ document.getElementById('nt-create-status').textContent='策略列表加载失败：'+e.message; });
+  }
+
+  function sparkSvg(rows){
+    if (!rows || rows.length < 2) return '';
+    var vals = rows.map(function(r){ return Number(r.equity); });
+    var min = Math.min.apply(null, vals), max = Math.max.apply(null, vals), span = (max-min)||1;
+    var pts = vals.map(function(v,i){
+      var x = (i/(vals.length-1))*720, y = 100 - ((v-min)/span)*90 - 5;
+      return x.toFixed(1)+','+y.toFixed(1);
+    }).join(' ');
+    return '<svg class="nt-spark" viewBox="0 0 720 110" preserveAspectRatio="none" aria-label="跟踪净值走势"><polyline fill="none" stroke="#2f6fed" stroke-width="2.5" points="'+pts+'"/></svg>';
+  }
+
+  function renderDetail(id, box){
+    return apiFetch('/api/saas/nav-trackings/'+id,{redirectOn401:false}).then(function(r){return r.json();}).then(function(d){
+      if (!d.ok){ box.innerHTML = '<div class="nt-status-line">'+esc(d.error||'加载失败')+'</div>'; return; }
+      var rows = d.daily || [];
+      var last = rows.length ? rows[rows.length-1] : null;
+      var html = last ? '<div class="nt-metrics">'
+        + '<div class="nt-metric"><div class="nt-metric-label">数据截至</div><div class="nt-metric-value">'+esc(last.trade_date)+'</div></div>'
+        + '<div class="nt-metric"><div class="nt-metric-label">累计收益率（含基线）</div><div class="nt-metric-value">'+pct(last.total_return)+'</div></div>'
+        + '<div class="nt-metric"><div class="nt-metric-label">超额收益（对上证）</div><div class="nt-metric-value">'+pct(last.excess_return)+'</div></div>'
+        + '<div class="nt-metric"><div class="nt-metric-label">持仓 / 当日买卖</div><div class="nt-metric-value">'+esc(last.n_positions)+' / '+esc(last.n_entries)+'买 '+esc(last.n_exits)+'卖</div></div>'
+        + '</div>' + sparkSvg(rows) : '<div class="nt-status-line">基线状态已排队重建，首个交易日推进完成后展示净值曲线。</div>';
+      if (rows.length){
+        html += '<div class="nt-detail"><table class="tbl" style="min-width:640px"><thead><tr><th>交易日</th><th class="num">组合权益</th><th class="num">当日收益</th><th class="num">累计收益</th><th class="num">超额收益</th><th>最近成交（最多5笔）</th></tr></thead><tbody>'
+          + rows.slice(-10).reverse().map(function(r){
+            var evs = (r.events || []).slice(0,5).map(function(ev){ return esc(ev.ts_code)+' '+(ev.side==='buy'?'买':'卖')+' @'+Number(ev.price).toFixed(2); }).join('；');
+            return '<tr><td>'+esc(r.trade_date)+'</td><td class="num">'+num(r.equity)+'</td><td class="num">'+pct(r.daily_return)+'</td><td class="num">'+pct(r.total_return)+'</td><td class="num">'+pct(r.excess_return)+'</td><td>'+(evs||'—')+'</td></tr>';
+          }).join('') + '</tbody></table></div>';
+      }
+      box.innerHTML = html;
+      box.dataset.loaded = '1';
+    });
+  }
+
+  function renderList(){
+    return apiFetch('/api/saas/nav-trackings',{redirectOn401:false}).then(function(r){return r.json();}).then(function(d){
+      if (!d.ok){ document.getElementById('nt-list').innerHTML = '<div class="card">'+esc(d.error||'请先登录')+'</div>'; document.getElementById('nt-slot').textContent='槽位：—'; return; }
+      var slot = d.slot || {};
+      document.getElementById('nt-slot').textContent = '跟踪槽位：已用 '+esc(slot.used)+' / '+(slot.unlimited?'不限':esc(slot.limit));
+      var list = document.getElementById('nt-list');
+      var items = d.trackings || [];
+      if (!items.length){ list.innerHTML = '<div class="card">暂无净值跟踪。可在上方选择策略开启，或从已完成回测详情页一键开启。</div>'; return; }
+      list.innerHTML = items.map(function(t){
+        var isFocus = focusId && String(t.id) === String(focusId);
+        var trackedRet = (t.last_equity && t.freeze_equity) ? (Number(t.last_equity)/Number(t.freeze_equity)-1) : null;
+        return '<div class="card nt-item'+(isFocus?' focus':'')+'" data-tid="'+esc(t.id)+'">'
+          + '<div class="nt-item-head"><div><div class="nt-name">'+esc(t.strategy_name || ('策略#'+t.strategy_id))+'（#'+esc(t.strategy_id)+'）</div>'
+          + '<div class="nt-status-line">状态：'+(t.status==='active'?'跟踪中':'已暂停')+' · 绑定版本 v'+esc(t.binding_version)+' · 本月已换绑 '+esc(t.rebind_used)+'/'+esc(t.rebind_limit)+' 次</div></div>'
+          + '<a href="/saas/strategies/'+esc(t.strategy_id)+'">策略详情 →</a></div>'
+          + '<div class="nt-metrics">'
+          + '<div class="nt-metric"><div class="nt-metric-label">基线冻结日</div><div class="nt-metric-value">'+esc(t.freeze_date || '待重建')+'</div></div>'
+          + '<div class="nt-metric"><div class="nt-metric-label">最新交易日</div><div class="nt-metric-value">'+esc(t.last_trade_date || '待推进')+'</div></div>'
+          + '<div class="nt-metric"><div class="nt-metric-label">基线以来收益率</div><div class="nt-metric-value">'+pct(trackedRet)+'</div></div>'
+          + '<div class="nt-metric"><div class="nt-metric-label">基线总收益率</div><div class="nt-metric-value">'+pct(t.baseline_total_return)+'</div></div>'
+          + '</div>'
+          + '<div class="nt-actions">'
+          + '<button class="btn-sm nt-toggle-detail" data-tid="'+esc(t.id)+'">查看净值明细</button>'
+          + (t.status==='active'
+              ? '<button class="btn-sm nt-pause" data-tid="'+esc(t.id)+'">暂停</button><button class="btn-sm nt-refresh" data-tid="'+esc(t.id)+'">立即补算</button>'
+              : '<button class="btn-sm nt-resume" data-tid="'+esc(t.id)+'">恢复跟踪</button>')
+          + '<button class="btn-sm nt-rebind-open" data-tid="'+esc(t.id)+'">换绑策略/基线</button>'
+          + '</div>'
+          + '<div class="nt-rebind" data-rb="'+esc(t.id)+'"><div class="nt-field"><label>新策略 ID</label><input type="number" min="1" class="nt-rb-sid"></div><div class="nt-field"><label>新基线任务号（可选）</label><input type="number" min="1" class="nt-rb-bid"></div><button class="btn-sm btn-primary nt-rb-submit" data-tid="'+esc(t.id)+'">确认换绑</button></div>'
+          + '<div class="nt-detail-box" id="nt-detail-'+esc(t.id)+'"></div>'
+          + '</div>';
+      }).join('');
+
+      list.querySelectorAll('.nt-toggle-detail').forEach(function(b){ b.onclick=function(){
+        var box = document.getElementById('nt-detail-'+b.dataset.tid);
+        if (box.dataset.loaded){ box.innerHTML=''; delete box.dataset.loaded; } else renderDetail(b.dataset.tid, box);
+      };});
+      list.querySelectorAll('.nt-pause').forEach(function(b){ b.onclick=function(){
+        apiFetch('/api/saas/nav-trackings/'+b.dataset.tid+'/pause',{method:'POST',json:{}}).then(function(){renderList();});
+      };});
+      list.querySelectorAll('.nt-resume').forEach(function(b){ b.onclick=function(){
+        apiFetch('/api/saas/nav-trackings/'+b.dataset.tid+'/resume',{method:'POST',json:{}}).then(function(r){return r.json();}).then(function(d){ if(!d.ok) alert(d.error||'恢复失败'); renderList(); });
+      };});
+      list.querySelectorAll('.nt-refresh').forEach(function(b){ b.onclick=function(){
+        apiFetch('/api/saas/nav-trackings/'+b.dataset.tid+'/refresh',{method:'POST',json:{}}).then(function(r){return r.json();}).then(function(d){ alert(d.ok?('已提交补算任务 #'+d.job_id):(d.error||'提交失败')); });
+      };});
+      list.querySelectorAll('.nt-rebind-open').forEach(function(b){ b.onclick=function(){
+        var el = list.querySelector('[data-rb="'+b.dataset.tid+'"]'); if(el) el.style.display = el.style.display==='grid' ? 'none' : 'grid';
+      };});
+      list.querySelectorAll('.nt-rb-submit').forEach(function(b){ b.onclick=function(){
+        var wrap = list.querySelector('[data-rb="'+b.dataset.tid+'"]');
+        var sid = wrap.querySelector('.nt-rb-sid').value, bid = wrap.querySelector('.nt-rb-bid').value;
+        apiFetch('/api/saas/nav-trackings/'+b.dataset.tid+'/rebind',{json:{strategy_id:Number(sid), base_job_id:bid?Number(bid):null}}).then(function(r){return r.json();}).then(function(d){
+          if (!d.ok){ alert(d.error||'换绑失败'); return; } renderList();
+        });
+      };});
+      if (focusId){
+        var fbox = document.getElementById('nt-detail-'+focusId);
+        if (fbox) renderDetail(focusId, fbox);
+      }
+    });
+  }
+
+  document.getElementById('nt-create-btn').addEventListener('click', function(){
+    var sid = document.getElementById('nt-new-strategy').value;
+    var bid = document.getElementById('nt-new-base').value;
+    var st = document.getElementById('nt-create-status');
+    if (!sid){ st.textContent = '请先选择策略'; return; }
+    st.textContent = '正在创建跟踪…';
+    apiFetch('/api/saas/nav-trackings',{json:{strategy_id:Number(sid), base_job_id:bid?Number(bid):null}}).then(function(r){return r.json().then(function(d){return {code:r.status,d:d};});}).then(function(res){
+      if (!res.d.ok){ st.textContent = res.d.error || '开启失败'; return; }
+      location.href = '/saas/nav-tracking?focus=' + res.d.tracking_id;
+    }).catch(function(e){ st.textContent = '请求失败：'+e.message; });
+  });
+
+  loadStrategies();
+  renderList();
+})();
+</script>
+{% endblock %}

@@ -297,9 +297,23 @@ class WorkerDaemon:
 
         def _beat_once() -> dict[str, Any]:
             progress, message = _read_progress(work_base)
-            resp = self.client.heartbeat(
-                job_id, progress=_clamp_progress(progress, progress_state),
-                message=message)
+            live_usage = None
+            if work_base:
+                try:
+                    import json as _json
+                    live_usage = _json.loads(Path(work_base, "resource_live.json").read_text(encoding="utf-8"))
+                    if isinstance(live_usage, dict) and job.get("attempts") is not None:
+                        live_usage["attempt"] = job.get("attempts")
+                except (OSError, ValueError):
+                    live_usage = None  # 采样文件尚未写入或写入瞬间不可读，本轮心跳不带遥测
+            if live_usage is not None:
+                resp = self.client.heartbeat(
+                    job_id, progress=_clamp_progress(progress, progress_state),
+                    message=message, resource_usage=live_usage)
+            else:
+                resp = self.client.heartbeat(
+                    job_id, progress=_clamp_progress(progress, progress_state),
+                    message=message)
             if resp.get("cancel_requested") and not canceled.is_set():
                 canceled.set()
                 _log(f"job {job_id} 收到取消标记，上报 canceled 并丢弃结果")
@@ -358,7 +372,11 @@ class WorkerDaemon:
                     return
                 _log(f"job {job_id} 执行失败：{exc}")
                 try:
-                    resp = self.client.fail(job_id, str(exc))
+                    fail_ru = getattr(exc, "resource_usage", None)
+                    if fail_ru is not None:
+                        resp = self.client.fail(job_id, str(exc), resource_usage=fail_ru)
+                    else:
+                        resp = self.client.fail(job_id, str(exc))
                     final_status = str((resp or {}).get("status") or "failed")
                 except Exception as report_exc:
                     _log(f"job {job_id} failed 回传失败（{report_exc}），等租约过期重排")
@@ -459,6 +477,9 @@ class WorkerDaemon:
             # 终态进度（100/结果已回传）由服务端在置 completed 的同一事务落定
             # （P0-9 Required Fix，job 212）：completed 后 heartbeat 会被拒，
             # 这里不再发事后心跳。
+            if payload.get("_nav_state_target") and meta.get("status") == "completed":
+                from quant_research_engine.worker.nav_tracking import promote_state_candidate
+                promote_state_candidate(payload)
             _log(f"job {job_id} done，已回传")
             return "completed", cloud_complete
         except Exception as exc:

@@ -11,23 +11,30 @@ TIER_LABELS = {"guest": "游客", "member": "内测会员", "paid": "付费会�
 
 POLICY_KEYS = ("daily_full_limit", "max_codes", "max_days", "max_factor_fields", "max_factor_tables")
 POLICY_BOOL_KEYS = ("scan_enabled",)
-POLICY_INT_KEYS = ("max_watches",)
+POLICY_INT_KEYS = ("max_watches", "max_nav_trackings")
 
 # 2026-10-04 内测期权限调整（用户拍板，19 号文档原则：注册用户功能全开，
 # 限制只在并发与计算资源/R2 槽位体系）：member/paid 前三项全 0=不限。
+# 2026-12-22 净值跟踪槽位（方案A，用户批准）：价格不变，扩展槽暂不上架。
 TIER_POLICY_DEFAULTS: dict[str, dict[str, object]] = {
     "guest":  {"daily_full_limit": 1, "max_codes": 1, "max_days": 1826,
-               "max_factor_fields": 3, "max_factor_tables": 3, "scan_enabled": True, "max_watches": 20},
+               "max_factor_fields": 3, "max_factor_tables": 3, "scan_enabled": True, "max_watches": 20,
+               "max_nav_trackings": 0},
     "member": {"daily_full_limit": 10, "max_codes": 10, "max_days": 3653,
-               "max_factor_fields": 3, "max_factor_tables": 3, "scan_enabled": True, "max_watches": 20},
+               "max_factor_fields": 3, "max_factor_tables": 3, "scan_enabled": True, "max_watches": 20,
+               "max_nav_trackings": 1},
     "paid":   {"daily_full_limit": 0, "max_codes": 0, "max_days": 0,
-               "max_factor_fields": 20, "max_factor_tables": 3, "scan_enabled": True, "max_watches": 20},
+               "max_factor_fields": 20, "max_factor_tables": 3, "scan_enabled": True, "max_watches": 20,
+               "max_nav_trackings": 6},
     "starter": {"daily_full_limit": 3, "max_codes": 0, "max_days": 0,
-                "max_factor_fields": 5, "max_factor_tables": 3, "scan_enabled": True, "max_watches": 20},
+                "max_factor_fields": 5, "max_factor_tables": 3, "scan_enabled": True, "max_watches": 20,
+                "max_nav_trackings": 2},
     "advanced": {"daily_full_limit": 10, "max_codes": 0, "max_days": 0,
-                 "max_factor_fields": 8, "max_factor_tables": 3, "scan_enabled": True, "max_watches": 20},
+                 "max_factor_fields": 8, "max_factor_tables": 3, "scan_enabled": True, "max_watches": 20,
+                 "max_nav_trackings": 6},
     "diamond": {"daily_full_limit": 30, "max_codes": 0, "max_days": 0,
-                "max_factor_fields": 20, "max_factor_tables": 3, "scan_enabled": True, "max_watches": 20},
+                "max_factor_fields": 20, "max_factor_tables": 3, "scan_enabled": True, "max_watches": 20,
+                "max_nav_trackings": 20},
 }
 
 # 周期用量（要求外层 users 表别名 u）：member=自然月，其余=自然日；付费支付周期由后续订单模型接管。

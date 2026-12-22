@@ -108,9 +108,9 @@
 
     <div class="tab-pane hidden" id="pane-policies">
       <div class="card">
-        <h2>角色权限配置 <button type="button" class="tip-trigger" data-tip="改动即时生效，0 表示不限。未来新增付费等级可插入新角色行；admin 不受这些限制。" aria-label="角色权限说明">?</button></h2>
+        <h2>角色权限配置 <button type="button" class="tip-trigger" data-tip="改动即时生效。除净值跟踪槽位外，0 表示不限（净值跟踪槽位为 0 表示该角色无跟踪槽位）。未来新增付费等级可插入新角色行；admin 不受这些限制。" aria-label="角色权限说明">?</button></h2>
         <table class="tbl">
-          <thead><tr><th>角色</th><th class="num">周期/日回测次数</th><th class="num">标的数上限</th><th class="num">区间天数上限</th><th class="num">因子数上限</th><th class="num">因子表数上限</th><th>更新时间</th><th>操作</th></tr></thead>
+          <thead><tr><th>角色</th><th class="num">周期/日回测次数</th><th class="num">标的数上限</th><th class="num">区间天数上限</th><th class="num">因子数上限</th><th class="num">因子表数上限</th><th class="num">净值跟踪槽位 <button type="button" class="tip-trigger" data-tip="净值跟踪占用槽位上限；0 表示该角色无净值跟踪槽位（不同于区间/标的的0=不限）。保存后立即生效。" aria-label="净值跟踪槽位说明">?</button></th><th>更新时间</th><th>操作</th></tr></thead>
           <tbody id="policies-tbody"></tbody>
         </table>
       </div>
@@ -616,6 +616,7 @@
           '<td class="num"><input type="number" min="0" max="100000" value="' + p.max_days + '" data-tier="' + esc(p.tier) + '" data-k="max_days" style="width:90px"></td>' +
           '<td class="num"><input type="number" min="0" max="100000" value="' + p.max_factor_fields + '" data-tier="' + esc(p.tier) + '" data-k="max_factor_fields" style="width:90px" title="单策略可引用因子条数上限，0=不限"></td>' +
           '<td class="num"><input type="number" min="0" max="100000" value="' + p.max_factor_tables + '" data-tier="' + esc(p.tier) + '" data-k="max_factor_tables" style="width:90px" title="单策略可跨因子表数上限，0=不限"></td>' +
+          '<td class="num"><input type="number" min="0" max="100000" value="' + (p.max_nav_trackings == null ? 0 : p.max_nav_trackings) + '" data-tier="' + esc(p.tier) + '" data-k="max_nav_trackings" style="width:90px" title="净值跟踪槽位上限，0=无槽位"></td>' +
           '<td>' + fmt(p.updated_at) + '</td>' +
           '<td><button class="btn-sm" data-save="' + esc(p.tier) + '">保存</button></td></tr>';
       }).join('');

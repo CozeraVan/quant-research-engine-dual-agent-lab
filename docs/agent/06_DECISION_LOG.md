@@ -1725,3 +1725,10 @@ No open questions remain.
 ### 2026-11-14: 回测原始输入改为 jobs 级不可变快照
 
 `jobs` 新增 `input_snapshot JSONB`：`entry_mode / nl_text / wizard_state / yaml`。提交时冻结，不再仅依赖同名 strategies upsert 后的当前值；旧任务读取时回退 strategies。这样同名策略后续修改不会改写历史回测的原始输入。`params` 端点与结果页共用该快照，生产 job 358 已备份后回填原始 NL。
+
+## 2026-12-22 净值跟踪槽位制（方案A）与 M0 只读 RC 资源计量
+
+- **决策1（槽位与计费隔离）**：策略净值跟踪采用方案A“会员槽位制”（guest0/member1/paid6/starter2/advanced6/diamond20，admin不限）。自动日更不扣回测次数/SU、不扣RC、不写`results`表，与信号监控（`strategy_watches`）相互独立。价格、会员月费、支付开关不动；9.9元扩展槽仅作文案预留，不上架商品。
+- **决策2（不可变绑定版本与轻任务）**：新增`strategy_nav_trackings`与`strategy_nav_tracking_daily`两表。每次换绑不同策略或基线递增`binding_version`并锁定基线`input_snapshot`中的YAML与`base_params`（自然月换绑上限4次，暂停/恢复不耗次数）；在途job携带版本号，旧版本回传服务端标completed但丢弃写库，防竞态污染。任务以`kind='nav_tracking'`、`weight_class='light'`、`quota_pool='nav_track'`走轻槽，Worker增量推进结果经meta确认后才原子替换本地正式状态文件。
+- **决策3（权限同源）**：`tier_policies`新增`max_nav_trackings`列，`membership.py`的`TIER_POLICY_DEFAULTS`/`POLICY_INT_KEYS`为唯一默认与归一来源，执行侧`_get_policy`与9090权限页共用（R-ADMIN-001）；注意槽位`0=无槽位`（与标的/区间的`0=不限`不同）。
+- **决策4（M0只读RC）**：RC公式`S=T*max(1,M/6)+5*IO+0.001*TR`，`S_ref=8205.775`对应`1,000,000 RC`、最低5,000 RC、按100就近取整。遥测只在Worker父进程采集（`ResourceTracker`按`(pid,starttime)`累计`read_bytes`、同刻RSS求和取峰值），心跳与meta只传原始指标；SaaS用`job_resource_metrics`单表存最新快照并由服务端重算RC（`seq`单调防旧、`final`不被迟到心跳降级、终态`TR`取`summary.total_trade_count`）。M0只做模拟展示（1.0倍不套夜间折扣），绝不扣费，且仅本人登录在`api_get_job`可见。

@@ -1,6 +1,8 @@
-2026-12-22 分红源与日更补齐（DONE）：确认股息因子已入库，旧待复现描述过时；dividend改按ann_date全市场日增量并接入quant_ts日更，显式start优先修复。源表254303行/max_ann12-22/新除息294/重复主键0，API抽样7/7一致，日更重跑+0，quant_ts测试50 passed。官方value_size重算11-02～12-21退出0（13.4min，写208368行），最新股息率非空5575、总非空15109514；12个独立公式抽样max_abs_diff=6.94e-18，未来除息未泄漏。quant_ts代码已生效供16:30任务，未commit。
+2026-12-22 后续主线：quant_ts分红修复`b94cb17`与QRE排序/文档`a7b39e0`已push。管理路由测试隔离真实du后，全套**4147 passed、38 skipped、0 failed，486.08s**（原磁盘污染轮1249.49s的2.57倍）；测试改动待提交。100股固定池两canonical候选因IC强度不足/截面覆盖不足均0入选未回测。会员方案已写入57号并获用户批准进入M0/M1影子采集与预览（扣费未授权）。基准改为数据库142个全市场全期任务的中位S=8205.775（1 SFU=100万RC）；历史中位T=5916.45s/交易113,672笔。按当前新引擎11.47倍T折算，3M/10M/30M套餐典型全量估算约24.3/81.0/242.9次（区间17.0–31.8/56.8–106.0/170.4–318.1，高交易参考12.2/40.8/122.3），免费层受范围限制实际0次。用户随后决定价格暂缓思考，优先落地RC监测与显示；57号新增§8A（父进程采集/心跳实时快照/终态服务端重算/五种状态标签/页面卡片与权限/9090同源），M0/M1只模拟展示不扣费，最终价格与额度在M2前再议。
 
-2026-12-22 回测记录超额排序真实列已部署：新增`results.excess_return`及用户复合索引，回传与列表使用同源派生值；生产回填1436行/NULL17/差异0，同参数顺序一致。查询1018.610ms→4.264ms，相关222 passed，最终完整回归**4146 passed、38 skipped、0 failed（1249.49s）**；公网健康与匿名权限正常，未commit/push。
+2026-12-22 分红源与日更补齐（DONE，已推送b94cb17）：确认股息因子已入库，旧待复现描述过时；dividend改按ann_date全市场日增量并接入quant_ts日更，显式start优先修复。源表254303行/max_ann12-22/新除息294/重复主键0，API抽样7/7一致，日更重跑+0，quant_ts测试50 passed。官方value_size重算11-02～12-21退出0（13.4min，写208368行），最新股息率非空5575、总非空15109514；12个独立公式抽样max_abs_diff=6.94e-18，未来除息未泄漏。quant_ts代码已生效并提交`b94cb17`。
+
+2026-12-22 回测记录超额排序真实列已部署并推送`a7b39e0`：新增`results.excess_return`及用户复合索引，回传与列表使用同源派生值；生产回填1436行/NULL17/差异0，同参数顺序一致。查询1018.610ms→4.264ms，最终完整回归4146 passed/38 skipped/0 failed。
 
 2026-12-22 全量验收完成：4144 passed、38 skipped、0 failed（329.23s）。NL旧测试按未配置免计次/真实唯一编译重写，临时库竞态复跑通过；提交门禁排除运行时token生成/读取误报，finalize check通过。五批安全加固均已部署，未真实支付、未全量回测、未commit/push。
 
@@ -663,6 +665,11 @@
 2026-10-10 QRE-NL-FACTOR-PIPELINE 部署+生产实测完成：commit ff0e39e（四层防线）+ 92271e6（hotfix：平铺目录+快照 lookup 回退+入队 OSError 兜底）已 push 并部署 ECS（qre-saas active）。生产实测（公网 /api/saas/nl/compile，用户原话「日线 MACD(12,26,9)，金叉次日开盘买入，死叉次日开盘卖出；单标的全仓进出」）：ok=True 一次通过（fix_attempts 无需启用），factor_fields 为 macd_12_26_9 + macds_12_26_9 真实列名，编造名 macd_signal_12_26_9 不再出现。教训登记：压缩语法对 LLM 不可读，目录一律平铺全列名。
 
 # Progress Tracker
+
+## 2026-12-22 净值跟踪方案A与M0只读RC已部署
+
+- 方案A净值跟踪（槽位0/1/2/6/20、占轻槽不扣回测次数/SU、不进回测历史、自然月换绑上限4次、基线YAML锁定与binding_version防旧覆盖）与M0只读RC（父进程采集T/M/IO、终态TR、服务端重算100万RC=历史中位全量、实时暂估/最终实测展示且标模拟未扣费）已实现并部署ECS。价格与支付开关未动，9.9扩展槽未上架。公网`/healthz`与`/saas/nav-tracking`均200、未授权API 401；本机Worker空闲重启active，日更后自动触发drop-in已装。
+- 回归与生产证据详见`09_CODING_HANDOFF.md`、`10_REVIEW_REPORT.md`与`58`号实施记录；交叉核对：这8个环境敏感用例（7个slot_budget与1个stock_pool）在第一轮全量中均已通过，而`test_worker_tmp_cleanup`在第二轮全量已通过，所有新增nav/RC测试在两轮全量中均通过。日更链式进入`panel_factors_daily.py`后仍持生产锁，故对`test_worker_slot_budget.py`用`QRE_SCHEDULING_LOCK_PATH=/tmp/qre-test-isolated-refresh.lock`做与生产锁隔离的复跑：10 passed in 2.23s；而`test_stock_pool.py`在刚才日更静默窗口自动复跑（输出`/tmp/qre_post_daily_retest.log`）中全部通过（该轮26 passed中6 failed全部为slot_budget）。至此两轮全量出现过的所有失败用例（FakeClient fail签名、`test_worker_tmp_cleanup`、`test_stock_pool.py`、`test_worker_slot_budget.py`）在最终代码上均已逐一验证通过，非代码回归。
 
 2026-09-28 QRE-CALENDAR-YEAR-PICKER DONE（共享日历组件年→月→日钻取，用户直接指派；8081 lab 与 SaaS 两端同源同步升级，仅改共享静态文件 lab-ui.js + lab-theme.css，lab/SaaS 模板零改动）：①交互——点头部年月标题（新 `.cal-title` 按钮）逐级上钻：日视图→年份视图（12 年/页九宫格 `.cal-grid-ym` 4 列，翻页 ±12 年，标题「YYYY – YYYY 年」，无可翻页时箭头禁用）→选年进月份视图（当年 12 个月，翻页 ±1 年）→选月回日视图；Esc 逐级返回（年→月→日→关闭弹层），年视图再点标题回日视图。②约束保留——maxDate 禁未来逻辑不变；新增可选 opts.minDate 下界（年整年/月整月超界格子 `:disabled` 置灰禁点，clamp 同步夹取），调用方未传 minDate 则行为与旧版一致（零改动兼容）；「数据截至 X」页脚提示不变，年/月视图追加「Esc 或点标题返回上级」。③样式——选中起/止日所在年/月 `.cal-cell.sel` 紫底白字与选中日一致；新增 `.cal-title`/`.cal-grid-ym`/`.cal-cell` 三条规则落在 lab-theme.css cal-pop 组件族（淡紫 tokens，无新色相、无循环动效）。④键盘——标题/格子/翻页均为原生 button 可 Tab 聚焦（`:focus-visible` 紫环全局规则生效），Esc 回退如上。测试：现有断言（test_gui_lab.py:205、test_gui_saas_pages.py:96 仅查 `#cal-pop`/`attachCalendar` 存在性）无需修改；项目无 node 侧 JS 测试设施，按约定不新建。验证：staging 8091 Playwright 截图 6 张 /tmp/qre-shots/cal-{0-page,1-date,2-year,3-month,4-back-to-date,4b-future-guard,5-final}.png，DOM 探针实测：三视图切换正常、年视图 2027 置灰+下一页禁用、maxDate=2026-09-28 当月 29/30 禁点 28 可选、钻取选值正确（起始 2020-03-02 / 截止 2026-01-15）、Esc 逐级回退与关闭、零 JS 报错。12 号文档 §3.7 与变更记录已登记。未 commit、未部署。
 

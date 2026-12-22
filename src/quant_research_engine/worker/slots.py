@@ -185,11 +185,18 @@ def execute_job_subprocess(
     limit_mb = early_abort_threshold_mb() if rss_limit_mb is None else float(rss_limit_mb)
     samples: deque[float] = deque(maxlen=3)
     last_rss_at = 0.0
+    from quant_research_engine.worker.resource_usage import ResourceTracker
+    tracker = ResourceTracker(proc.pid)
+    last_live_write_at = 0.0
     try:
         while True:
             try:
                 status, payload = result_q.get(timeout=poll_seconds)
             except queue_mod.Empty:
+                now_mono = time.monotonic()
+                if now_mono - last_live_write_at >= 5.0:
+                    last_live_write_at = now_mono
+                    tracker.write_live(work_base, tracker.sample())
                 if is_canceled is not None and is_canceled():
                     _terminate_child(proc)
                     raise RuntimeError("用户取消")
@@ -222,7 +229,16 @@ def execute_job_subprocess(
                     continue
             proc.join(timeout=5)
             if status == "ok":
+                if isinstance(payload, dict):
+                    payload = dict(payload)
+                    payload["resource_usage"] = tracker.sample()
                 return payload
             raise RuntimeError(str(payload))
+    except Exception as exc:
+        try:
+            exc.resource_usage = tracker.sample()  # type: ignore[attr-defined]
+        except Exception as snap_exc:
+            _ = snap_exc  # 遥测失败不覆盖原回测异常
+        raise
     finally:
         _terminate_child(proc)

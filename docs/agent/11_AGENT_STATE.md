@@ -1,5 +1,9 @@
 # Agent State
 
+## 2026-12-22 当前焦点：净值跟踪方案A与M0只读RC（待人工验收）
+
+- 已获用户批准实施58号方案A与57号§8A M0只读RC；价格/支付开关不动、扩展槽未上架、绝不扣费。代码与表已部署ECS（回滚备份`/tmp/qre-deploy-20261222T090047Z.bak`与`/tmp/qre-nav-rc-pre-20261222/`），本机`qre-saas-worker`与`panel-factors-daily` drop-in已更新。状态：**已部署并获用户授权commit/push**。详情看`09_CODING_HANDOFF.md`与`10_REVIEW_REPORT.md`最新节；交叉核对：这8个环境敏感用例（7个slot_budget与1个stock_pool）在第一轮全量中均已通过，而`test_worker_tmp_cleanup`在第二轮全量已通过，所有新增nav/RC测试在两轮全量中均通过。日更链式进入`panel_factors_daily.py`后仍持生产锁，故对`test_worker_slot_budget.py`用`QRE_SCHEDULING_LOCK_PATH=/tmp/qre-test-isolated-refresh.lock`做与生产锁隔离的复跑：10 passed in 2.23s；而`test_stock_pool.py`在刚才日更静默窗口自动复跑（输出`/tmp/qre_post_daily_retest.log`）中全部通过（该轮26 passed中6 failed全部为slot_budget）。至此两轮全量出现过的所有失败用例（FakeClient fail签名、`test_worker_tmp_cleanup`、`test_stock_pool.py`、`test_worker_slot_budget.py`）在最终代码上均已逐一验证通过，非代码回归。
+
 This file is the source of truth for single-agent workflow recovery.
 
 > **当前权威交接文档：`docs/agent/30_WEEKLY_HANDOFF_2026-11-03.md`**（2026-11-03 主 Agent 切换前）。
@@ -19,15 +23,22 @@ This file is the source of truth for single-agent workflow recovery.
 > 32 项远期/挂起任务（来自 §7、§8 N1–N4、§11.4/§11.7 与 19/20/21/22 专项文档）。
 > 只报 A–E 会让用户误以为「挂起任务又不见了」——已因此被质疑多次，禁止再犯。
 
-### 2026-12-22 第二台Worker暂缓与分红链路完成（DONE，待提交）
+### 2026-12-22 Credits设计获批准（基准已按历史中位调整，仅授权M0/M1）
+
+- QRE`a7b39e0`和quant_ts`b94cb17`已推送。管理路由测试磁盘隔离完成，全套4147 passed/38 skipped/0 failed（486.08s）；`tests/test_gui_admin.py`和相关文档未commit。
+- 用户已“批准按此计算”，57号设计参数生效进入M0/M1计划；不授权立即扣费或替换51号线上合同。基准已改为数据库142个全市场全期任务的中位成本`S_ref=8205.775`（1 SFU=100万RC）。历史M/IO缺失故M用平滑实测插值、IO按40GB基准估算，已明确披露。
+- 只读统计142任务：T中位5916.45s（98.61min）、交易113,672笔；当前新引擎典型成本按11.47倍T折算约123,500RC/次（P25–P75为94,300–176,100），高交易参考约245,200RC/次。因此3M/10M/30M套餐估算当前典型约24.3/81.0/242.9次（重型12.2/40.8/122.3次），免费层因范围限制实际0次全市场全期。用户随后明确“价格晚些思考”：套餐价格与最终额度延后决策，先做监测与展示。57号已补§8A完整方案：Worker父进程ResourceTracker采T/RSS峰值/物理read_bytes，运行中走心跳`resource_usage`+单调seq防旧attempt覆盖，终态由result/meta或fail回传且`client.py`白名单必须显式加字段；Worker只传原始指标、服务端重算RC；展示严格区分提交预估/运行暂估/上传锁定/最终实测，M0/M1全部标模拟未扣费，价格与额度商业选择留到M2前再定。
+- 后续“策略库持续监控每日最新回测”已另写`58_STRATEGY_NAV_TRACKING_PRICING_2026-12-22.md`（DRAFT）：明确现有`strategy_watches`只做信号筛选、净值跟踪复用`showcase_roller`增量组合状态。实测滚动约17.5秒/全市场策略/交易日，估算日耗约2.5k–3.5k RC，远低于全量重算；故推荐按槽位收费含自动日更（免费1/初级2/高级6/钻石20，扩展9.9元/月/槽，防轮转换绑每槽每周期≤4次），备选按成功交易日扣RC。用户尚未二选一，未实施。
+
+### 2026-12-22 第二台Worker暂缓与分红链路完成（DONE，已提交b94cb17）
 
 - 用户因硬件未配置明确跳过第二台Worker，不实施全局并发改造或双Worker部署；该决定已写06。
-- 核查发现`dividend_yield_3y_avg`已入库约1510万非空（最新因子日12-21），真实缺口为dividend源表滞后且未接日更。已改quant_ts为按`ann_date`全市场日增量并接入每日任务，显式start优先；源回填至254303行/max_ann12-22、抽样7/7、日更重跑幂等、50 tests passed。官方value_size区间重算已完成（208368行，13.4min），最新非空5575、总非空15109514，独立公式12样本最大差6.94e-18且未来除息不泄漏；代码未commit。
+- 核查发现`dividend_yield_3y_avg`已入库约1510万非空（最新因子日12-21），真实缺口为dividend源表滞后且未接日更。已改quant_ts为按`ann_date`全市场日增量并接入每日任务，显式start优先；源回填至254303行/max_ann12-22、抽样7/7、日更重跑幂等、50 tests passed。官方value_size区间重算已完成（208368行，13.4min），最新非空5575、总非空15109514，独立公式12样本最大差6.94e-18且未来除息不泄漏；代码已提交`b94cb17`。
 
-### 2026-12-22 回测记录超额排序真实列（已部署，待提交）
+### 2026-12-22 回测记录超额排序真实列（已部署，已推送a7b39e0）
 
 - 真实派生列+复合索引替换JSONB排序；生产1436回填/17 NULL/差异0，同参数顺序一致，查询1018.610ms→4.264ms。
-- 相关222 passed，旧单包回传同源写入已补测修复；最终完整回归**4146 passed、38 skipped、0 failed，1249.49s**。公网healthz=200、匿名results=401，最终ECS回滚`/tmp/qre-deploy-20261222T025149Z.bak`，未commit/push。下一项等待人工验收，第二台家庭Worker不自行实施。
+- 最终完整回归4146 passed、38 skipped、0 failed；公网healthz=200、匿名results=401。排序包已提交推送`a7b39e0`；第二台家庭Worker继续暂缓。
 
 ### 2026-12-22 全量验收与安全加固收官（DONE，待提交）
 

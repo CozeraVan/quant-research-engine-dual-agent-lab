@@ -231,9 +231,12 @@ class CloudClient:
     # 过渡版兼容别名
     lease = claim
 
-    def heartbeat(self, job_id: int, progress: int | None = None, message: str | None = None) -> dict[str, Any]:
-        return self._call("POST", f"/api/worker/jobs/{job_id}/heartbeat",
-                          {"worker_id": self.worker_id, "progress": progress, "message": message})
+    def heartbeat(self, job_id: int, progress: int | None = None, message: str | None = None,
+                  resource_usage: dict[str, Any] | None = None) -> dict[str, Any]:
+        body: dict[str, Any] = {"worker_id": self.worker_id, "progress": progress, "message": message}
+        if resource_usage is not None:
+            body["resource_usage"] = resource_usage
+        return self._call("POST", f"/api/worker/jobs/{job_id}/heartbeat", body)
 
     def report_result(self, job_id: int, payload: dict[str, Any]) -> dict[str, Any]:
         """两步回传（17 协议 §3.3）：meta →（有文件时）files。
@@ -247,7 +250,7 @@ class CloudClient:
                 "chart_data": payload.get("chart_data"),
                 "data_until": payload.get("data_until"),
                 "files": [{k: v for k, v in f.items() if k != "path"} for f in (payload.get("files") or [])]}
-        for key in ("symbol_details", "result_files"):
+        for key in ("symbol_details", "result_files", "resource_usage"):
             value = payload.get(key)
             if value is not None:
                 meta[key] = value
@@ -258,7 +261,10 @@ class CloudClient:
         body = {"worker_id": self.worker_id, **payload}
         return self._call("POST", "/api/worker/status", body)
 
-    def fail(self, job_id: int, error: str, error_class: str = "engine_error") -> dict[str, Any]:
-        return self._call("POST", f"/api/worker/jobs/{job_id}/fail",
-                          {"worker_id": self.worker_id, "error_class": error_class,
-                           "error_message": error})
+    def fail(self, job_id: int, error: str, error_class: str = "engine_error",
+             resource_usage: dict[str, Any] | None = None) -> dict[str, Any]:
+        body: dict[str, Any] = {"worker_id": self.worker_id, "error_class": error_class,
+                               "error_message": error}
+        if resource_usage is not None:
+            body["resource_usage"] = resource_usage
+        return self._call("POST", f"/api/worker/jobs/{job_id}/fail", body)

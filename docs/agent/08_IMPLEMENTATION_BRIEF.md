@@ -1,5 +1,22 @@
 # Implementation Brief
 
+## 2026-12-22 净值跟踪方案A与M0只读RC展示
+
+> 合同：`change_requests/CR-2026-12-22_nav_tracking_slots_and_rc_m0.md`。用户批准方案A且价格不动；按R-DEPLOY-001先测试部署验收，未经人工验收不commit/push。
+
+1. 先写滚动内核等价性测试（一次性连续推进 vs 多次持久化分段推进）与槽位/权限/绑定版本接口测试，验证旧实现失败再实现。
+2. 扩展`showcase_roller`保留旧接口，补充`RolledDay`状态/成交events与从持久状态推进函数；Worker新增`nav_tracking`任务执行器、候选状态meta确认后原子提交机制；服务端专用回传写日表，不入results/回测历史。
+3. 实现槽位policy（0/1/2/6/20）与9090同源编辑，创建/暂停/恢复/刷新/换绑接口（换绑自然月≤4次）、内部日更refresh-all与systemd触发脚本。
+4. 新增`/saas/nav-tracking`页、策略详情跟踪卡、job开启入口、个人中心与会员页槽位展示；说明用tip-trigger、无新增灰字，公开与分享权限隔离。
+5. 随后实现M0 ResourceTracker、心跳/meta/fail回传、服务端RC重算与本人结果页展示，不扣费；测试并发隔离、重复终态、崩溃与异常值。
+6. 跑定向与全量回归，备份部署ECS schema/代码、重启本机worker/8081并安装panel后触发drop-in；以小样本真实基线做端到端跟踪，不跑全市场新回测（基线可用既有completed run产物）。
+
+## 2026-12-22 管理测试磁盘隔离与100股固定池研究
+
+1. `test_gui_admin.py`的`/api/admin/overview`路由原样调用`overview_backtests()`并真实执行`du -sb /home/van/qre-outputs`；原函数吞掉异常导致普通断言不失败。新增记录型测试先确认捕获du再断言为0（RED），再以autouse桩隔离路由扫描；直接测试`overview_backtests`原函数不替换。磁盘治理后全套**4147 passed、38 skipped、0 failed，486.08s**，相比磁盘污染轮1249.49s提升2.57倍。
+2. 固定100股由`reference.stock_basic`中上市早于2023年、排除920代码、按`md5('qre-token-research-20261222:'||ts_code)`排序锁定，文件`.tmp/factor-campaign-100-20261222/codes.txt`。
+3. 用`scripts/factor_campaign.py`测试两个通道B canonical：`alpha_125d_000300`与`small_cap_reversal_21d`；训练2024-11-01～2025-10-31，时间外2025-11-01～2026-10-30，默认IC/持仓/止损参数。selection先于回测，门禁失败即停止，不扩全量、不作为投资建议。
+
 ## 2026-12-22 分红源数据与股息率因子增量补齐
 
 > 用户指示跳过未就绪的第二台 Worker 并继续其他主线。只处理分红/股息链路，不改QRE引擎、权限和行情；上游写库在本Brief获得明确授权，仅限既有官方入口。

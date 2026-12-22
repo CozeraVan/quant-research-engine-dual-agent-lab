@@ -715,6 +715,96 @@ INSERT INTO tier_policies (tier,daily_full_limit,max_codes,max_days,max_factor_f
     ('starter',3,0,0,5,3),('advanced',10,0,0,8,3),('diamond',30,0,0,20,3)
 ON CONFLICT (tier) DO NOTHING;
 
+-- 2026-12-22 方案A：净值跟踪槽位（0=无槽位；仅首次加列时写默认值，避免覆盖运营自定义）
+DO $$
+DECLARE col_existed BOOLEAN;
+BEGIN
+    SELECT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema='public' AND table_name='tier_policies' AND column_name='max_nav_trackings'
+    ) INTO col_existed;
+    IF NOT col_existed THEN
+        ALTER TABLE tier_policies ADD COLUMN max_nav_trackings INT NOT NULL DEFAULT 0;
+        UPDATE tier_policies SET max_nav_trackings = CASE tier
+            WHEN 'guest' THEN 0 WHEN 'member' THEN 1 WHEN 'paid' THEN 6
+            WHEN 'starter' THEN 2 WHEN 'advanced' THEN 6 WHEN 'diamond' THEN 20 ELSE 1 END;
+    END IF;
+END $$;
+
+-- 2026-12-22 方案A：用户策略净值跟踪（占槽位，不扣回测次数/SU，不进 results）
+CREATE TABLE IF NOT EXISTS strategy_nav_trackings (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users(id),
+    strategy_id BIGINT NOT NULL REFERENCES strategies(id),
+    base_job_id BIGINT NOT NULL,
+    base_run_id TEXT NOT NULL,
+    base_params JSONB NOT NULL DEFAULT '{}'::jsonb,
+    base_yaml TEXT NOT NULL,
+    yaml_sha256 TEXT NOT NULL,
+    binding_version INT NOT NULL DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','paused')),
+    freeze_date DATE,
+    freeze_equity DOUBLE PRECISION,
+    base_benchmark_close DOUBLE PRECISION,
+    baseline_total_return DOUBLE PRECISION,
+    last_trade_date DATE,
+    last_equity DOUBLE PRECISION,
+    last_job_id BIGINT,
+    rebind_cycle_start DATE,
+    rebind_count INT NOT NULL DEFAULT 0,
+    rebind_limit INT NOT NULL DEFAULT 4,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_nav_tracking_active_strategy
+    ON strategy_nav_trackings (user_id, strategy_id) WHERE status = 'active';
+CREATE INDEX IF NOT EXISTS idx_nav_trackings_user
+    ON strategy_nav_trackings (user_id, updated_at DESC);
+-- 2026-12-22 M0 只读 RC 遥测快照（模拟计量、不扣费；RC由服务端重算）
+CREATE TABLE IF NOT EXISTS job_resource_metrics (
+    job_id BIGINT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
+    user_id BIGINT,
+    state TEXT NOT NULL DEFAULT 'live_estimated',
+    seq BIGINT NOT NULL DEFAULT 0,
+    attempt INT,
+    rc_value BIGINT NOT NULL DEFAULT 0,
+    raw_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'aguhuice') THEN
+        GRANT SELECT, INSERT, UPDATE, DELETE ON job_resource_metrics TO aguhuice;
+    END IF;
+END $$;
+
+CREATE TABLE IF NOT EXISTS strategy_nav_tracking_daily (
+    tracking_id BIGINT NOT NULL REFERENCES strategy_nav_trackings(id) ON DELETE CASCADE,
+    binding_version INT NOT NULL,
+    trade_date DATE NOT NULL,
+    equity DOUBLE PRECISION NOT NULL,
+    daily_return DOUBLE PRECISION NOT NULL,
+    total_return DOUBLE PRECISION NOT NULL,
+    benchmark_close DOUBLE PRECISION,
+    excess_return DOUBLE PRECISION,
+    cash DOUBLE PRECISION,
+    market_value DOUBLE PRECISION,
+    n_positions INT NOT NULL DEFAULT 0,
+    n_entries INT NOT NULL DEFAULT 0,
+    n_exits INT NOT NULL DEFAULT 0,
+    detail_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (tracking_id, binding_version, trade_date)
+);
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'aguhuice') THEN
+        GRANT SELECT, INSERT, UPDATE, DELETE ON strategy_nav_trackings TO aguhuice;
+        GRANT SELECT, INSERT, UPDATE, DELETE ON strategy_nav_tracking_daily TO aguhuice;
+        GRANT USAGE, SELECT ON SEQUENCE strategy_nav_trackings_id_seq TO aguhuice;
+    END IF;
+END $$;
+
 ALTER TABLE users DROP CONSTRAINT IF EXISTS users_tier_check;
 ALTER TABLE users ADD CONSTRAINT users_tier_check
 CHECK (tier IN ('guest','member','paid','starter','advanced','diamond'));

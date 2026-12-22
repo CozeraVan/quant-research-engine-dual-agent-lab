@@ -1,13 +1,29 @@
 # Task Handoff
 
-## 2026-12-22 分红源与日更补齐（DONE，待提交）
+## 2026-12-22 净值跟踪方案A与M0只读RC（DONE已部署，待人工验收）
+
+- **已部署待验收，未commit/push**：工作区在分支`perf/backtest-10x`（基线HEAD `a7b39e0`）。用户已授权先commit/push；提交时严禁`git add .`，须排除游戏快照、`deploy/saas/macd-legacy-scan.log`、`scripts/ema_sma_priority.py`等无关改动（`tests/test_gui_admin.py`是上一轮已验证的du隔离改动，用户尚未单独要求提交，提交前与用户确认是否一并纳入）。
+- **用户人工验收路径**：
+  1. 打开`https://aguhuice.com/saas/nav-tracking`查看槽位与开启入口；也可在本人某次已完成batch正式回测的详情页（`job.html`）点击「开启净值跟踪」或在策略详情页选择基线开启。开启后跳转到跟踪详情，首次任务跑完显示基线冻结日与净值曲线/日线明细（日更任务轻槽执行，不扣回测次数）。
+  2. 在价格页`/saas/membership`确认29.9/69.9/199价格不变、对比表新增净值跟踪槽位（2/6/20个），在9090管理台「角色权限配置」修改某档「净值跟踪槽位」后，用户侧开启上限同步变化。
+  3. 下一次真实回测任务运行时或完成后，在任务详情页「资源消耗」卡查看RC（运行中为实时暂估、完成为最终实测·模拟未扣费）。
+- **暂缓/未做事项（后续单独立CR推进）**：RC套餐最终价格与额度（用户明确晚些再议）、RC真实扣费/冻结/夜间0.8折扣、提交前`quoted`预估卡与累计RC折线、`job_resource_samples`曲线表、9.9元扩展槽商品上架、会员到期/降级超槽自动按优先级暂停、真实商户支付（待营业执照/法人主体）、第二台闲置PC Worker（硬件未就绪）。
+
+## 2026-12-22 提交收官、回归提速、研究与Token提案（DONE/待确认）
+
+- 已推送：quant_ts `b94cb17`（分红增量日更），QRE `a7b39e0`（超额排序真实列与文档）。两仓未混入游戏快照/日志/ema_sma_priority。
+- 管理路由测试磁盘隔离：autouse桩替换`admin.overview_backtests`，原`overview_backtests`函数单测仍走真实代码；新测试先证明捕获du再转绿。全套从磁盘污染轮1249.49s降至**486.08s**（2.57倍），**4147 passed、38 skipped、0 failed**；`tests/test_gui_admin.py`改动未commit。
+- 100股固定池（deterministic md5种子）研究alpha_125d_000300与small_cap_reversal_21d：首次忘配DB env未进入IC，续跑因目录无selection被哈希保护正确拒绝；全新run-r1正式完成。alpha125 5日rankIC=-0.013915、|IC|<0.03且方向不稳定；small_cap随机100股截面有效IC日数0（横截面覆盖不足），两者eligible=false、未回测。证据`.tmp/factor-campaign-100-20261222/run-r1/`。
+- Token方案已按主流AI会员和本机实测升级为`57_QRE_CREDITS_MEMBERSHIP_DESIGN_2026-12-22.md`（56号仅作历史未实施草案）。57号定义Credits非LLM Token、真实资源公式、套餐+加油包双余额、升级折算、夜间0.8倍和9.9新手限购1次；已核对官方来源与算术。状态DRAFT，等用户确认6项推荐决策后再进入实施计划，不改会员代码。
+
+## 2026-12-22 分红源与日更补齐（DONE，已推送b94cb17）
 
 - 用户暂缓第二台Worker，转做股息链路。核查`dividend_yield_3y_avg`已存在约1510万非空；缺口为`fundamentals.dividend`源表停在10-23，且quant_ts日更未含dividend。
 - 实测dividend按`ann_date`可全市场单日查询（start/end参数返回空），已从quant_ts逐股策略改为AnnRange单日31次左右增量；显式`--start`优先于30天回溯，修掉部分补数后漏中段风险。接入`sync_manager.py --mode daily`，失败不阻塞主日线。
 - 源回填10-01起退出0：254303行、max_ann=12-22、新除息294行、dup_pk=0；12-18 API 7行与DB 7行主键全等；真实日更重跑+0行幂等。quant_ts测试50 passed。
-- 两股value_size小样本成功后，官方`panel_factors_daily --only value_size --start 2026-11-02 --end 2026-12-21 --force`正在后台运行。未commit；quant_ts代码立即供下一次16:30日更使用，无需重启oneshot服务。
+- 官方value_size区间重算已完成（13.4min、208368行、独立公式样本误差≤6.94e-18）；quant_ts代码已提交`b94cb17`并供下一次16:30日更直接使用。
 
-## 2026-12-22 回测记录超额排序真实列（已部署，待提交）
+## 2026-12-22 回测记录超额排序真实列（已部署，已推送a7b39e0）
 
 - `results.excess_return`与chart metrics同源，结果回传同步写入；列表排序不再解析大JSONB，分页、权限、NULL次序与接口字段不变。
 - 生产1453行中1436个有效数值已回填，17个NULL保留，迁移后不一致0；同参数前20顺序完全一致。

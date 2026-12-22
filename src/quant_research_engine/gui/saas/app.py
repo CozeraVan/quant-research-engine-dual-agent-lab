@@ -517,6 +517,15 @@ def _ensure_tier_policies(engine: Engine) -> None:
         # CR-2026-10-04 模块二：信号扫描开关与每用户 watch 上限（内测期全 true/20）
         conn.execute(text("ALTER TABLE tier_policies ADD COLUMN IF NOT EXISTS scan_enabled BOOL NOT NULL DEFAULT true"))
         conn.execute(text("ALTER TABLE tier_policies ADD COLUMN IF NOT EXISTS max_watches INT NOT NULL DEFAULT 20"))
+        col_existed = conn.execute(text(
+            "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' "
+            "AND table_name='tier_policies' AND column_name='max_nav_trackings')"
+        )).scalar()
+        if not col_existed:
+            conn.execute(text("ALTER TABLE tier_policies ADD COLUMN max_nav_trackings INT NOT NULL DEFAULT 0"))
+            for tier, d in _TIER_POLICY_DEFAULTS.items():
+                conn.execute(text("UPDATE tier_policies SET max_nav_trackings=:v WHERE tier=:t"),
+                             {"v": int(d.get("max_nav_trackings", 0)), "t": tier})
         for tier, d in _TIER_POLICY_DEFAULTS.items():
             conn.execute(
                 text(
@@ -545,7 +554,7 @@ def _get_policy(app: Flask, engine: Engine, tier: str) -> dict[str, int]:
         with engine.connect() as conn:
             row = conn.execute(
                 text("SELECT daily_full_limit, max_codes, max_days, max_factor_fields, max_factor_tables, "
-                     "scan_enabled, max_watches FROM tier_policies WHERE tier = :t"),
+                     "scan_enabled, max_watches, max_nav_trackings FROM tier_policies WHERE tier = :t"),
                 {"t": tier},
             ).mappings().first()
         policy = membership.normalize_policy(row, tier)
@@ -1134,7 +1143,7 @@ def worker_config_mismatch(limits: dict[str, Any] | None,
 
 def classify_job_weight(kind: str, params: dict[str, Any]) -> str:
     """任务轻重分类：smoke/小范围显式标的 → light；板块/全市场/多标的 → heavy。"""
-    if kind in {"smoke", "stock_pool"}:
+    if kind in {"smoke", "stock_pool", "nav_tracking"}:
         return "light"
     if not isinstance(params, dict):
         return "heavy"
@@ -2765,6 +2774,281 @@ def create_saas_app() -> Flask:
                              "deduped": deduped})
         return jsonify({"ok": True, "enqueued": len(jobs), "jobs": jobs})
 
+    # --- 策略净值跟踪（方案A：槽位制，不扣回测次数/SU，不写 results） ---
+
+    def _nav_ctx(conn: Any, uid: int, *, lock: bool = False):
+        from quant_research_engine.gui.saas import nav_tracking as nav_mod
+        row = conn.execute(
+            text("SELECT tier, role, member_expire_at FROM users WHERE id=:uid" + (" FOR UPDATE" if lock else "")),
+            {"uid": uid},
+        ).mappings().first()
+        if row is None:
+            raise nav_mod.NavError("用户不存在", 401)
+        tier = membership.effective_tier(str(row["tier"] or "member"), row["member_expire_at"])
+        return _get_policy(app, _get_engine(app), tier), row["role"] == "admin", tier
+
+    def _nav_active_used(conn: Any, uid: int) -> int:
+        return int(conn.execute(text(
+            "SELECT count(*) FROM strategy_nav_trackings WHERE user_id=:uid AND status='active'"
+        ), {"uid": uid}).scalar_one())
+
+    def _nav_view(row: dict[str, Any]) -> dict[str, Any]:
+        from quant_research_engine.gui.saas import nav_tracking as nav_mod
+        item = _jsonable(dict(row))
+        cycle, used, limit = nav_mod.rebind_usage_for_api(row)
+        item["rebind_cycle_start"] = cycle.isoformat()
+        item["rebind_used"] = used
+        item["rebind_limit"] = limit
+        return item
+
+    def _ensure_nav_ready(engine: Engine) -> None:
+        from quant_research_engine.gui.saas import nav_tracking as nav_mod
+        nav_mod.ensure_nav_tables(engine)
+        _ensure_tier_policies(engine)
+
+    @app.get("/saas/nav-tracking")
+    def saas_nav_tracking_page() -> str:
+        return render_template("nav_tracking.html")
+
+    @app.get("/api/saas/nav-trackings")
+    def api_nav_trackings_list() -> Any:
+        from quant_research_engine.gui.saas import nav_tracking as nav_mod
+        engine = _get_engine(app)
+        uid = _current_user_id(app, engine)
+        if uid is None:
+            return jsonify({"ok": False, "error": "未登录"}), 401
+        _ensure_nav_ready(engine)
+        with engine.connect() as conn:
+            pol, is_admin, _ = _nav_ctx(conn, uid)
+            used = _nav_active_used(conn, uid)
+            rows = conn.execute(text(
+                "SELECT t.*, s.name AS strategy_name FROM strategy_nav_trackings t "
+                "LEFT JOIN strategies s ON s.id=t.strategy_id "
+                "WHERE t.user_id=:uid ORDER BY t.updated_at DESC, t.id DESC"
+            ), {"uid": uid}).mappings().all()
+        return jsonify({"ok": True, "trackings": [_nav_view(dict(r)) for r in rows],
+                        "slot": nav_mod.policy_slot_view(pol, used, is_admin=is_admin)})
+
+    @app.post("/api/saas/nav-trackings")
+    def api_nav_trackings_create() -> Any:
+        from quant_research_engine.gui.saas import nav_tracking as nav_mod
+        engine = _get_engine(app)
+        uid = _current_user_id(app, engine)
+        if uid is None:
+            return jsonify({"ok": False, "error": "未登录"}), 401
+        _ensure_nav_ready(engine)
+        data = request.get_json(silent=True) or {}
+        try:
+            sid = int(data.get("strategy_id") or 0)
+            base_job_id = int(data["base_job_id"]) if data.get("base_job_id") is not None else None
+        except (TypeError, ValueError):
+            return jsonify({"ok": False, "error": "strategy_id/base_job_id 须为整数"}), 400
+        if sid <= 0:
+            return jsonify({"ok": False, "error": "strategy_id 必填"}), 400
+        try:
+            with engine.begin() as conn:
+                pol, is_admin, _ = _nav_ctx(conn, uid, lock=True)
+                existing = conn.execute(text(
+                    "SELECT * FROM strategy_nav_trackings WHERE user_id=:uid AND strategy_id=:sid AND status='active'"
+                ), {"uid": uid, "sid": sid}).mappings().first()
+                if existing is not None:
+                    tracking = dict(existing)
+                    job_id, deduped = nav_mod.enqueue_nav_job(conn, tracking)
+                    payload = {"ok": True, "tracking_id": int(tracking["id"]), "job_id": job_id,
+                               "binding_version": int(tracking["binding_version"]),
+                               "deduped": True, "job_deduped": deduped}
+                    status = 200
+                else:
+                    used = _nav_active_used(conn, uid)
+                    limit = int(pol.get("max_nav_trackings", 0) or 0)
+                    if not is_admin and used >= limit:
+                        raise nav_mod.NavError(f"净值跟踪槽位已达上限（{used}/{limit}），可先暂停或换绑现有跟踪", 403)
+                    sel = nav_mod.validate_base_selection(
+                        conn, uid=uid, strategy_id=sid, base_job_id=base_job_id, pol=pol)
+                    tid = int(conn.execute(text(
+                        "INSERT INTO strategy_nav_trackings (user_id, strategy_id, base_job_id, base_run_id, "
+                        "base_params, base_yaml, yaml_sha256, baseline_total_return, binding_version, status, "
+                        "rebind_cycle_start) VALUES (:uid,:sid,:bid,:run,CAST(:bp AS jsonb),:y,:yh,:btr,1,'active',date_trunc('month',CURRENT_DATE)::date) "
+                        "RETURNING id"
+                    ), {"uid": uid, "sid": sid, "bid": sel["base_job_id"], "run": sel["base_run_id"],
+                        "bp": json.dumps(sel["base_params"]), "y": sel["base_yaml"], "yh": sel["yaml_sha256"],
+                        "btr": sel["baseline_total_return"]}).scalar_one())
+                    tracking = dict(conn.execute(text("SELECT * FROM strategy_nav_trackings WHERE id=:id"),
+                                                  {"id": tid}).mappings().one())
+                    job_id, _ = nav_mod.enqueue_nav_job(conn, tracking)
+                    payload = {"ok": True, "tracking_id": tid, "job_id": job_id, "binding_version": 1, "deduped": False}
+                    status = 201
+        except nav_mod.NavError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), exc.status_code
+        return jsonify(payload), status
+
+    def _nav_get_owned(conn: Any, tid: int, uid: int):
+        return conn.execute(text(
+            "SELECT t.*, s.name AS strategy_name FROM strategy_nav_trackings t "
+            "LEFT JOIN strategies s ON s.id=t.strategy_id WHERE t.id=:id AND t.user_id=:uid"
+        ), {"id": tid, "uid": uid}).mappings().first()
+
+    @app.get("/api/saas/nav-trackings/<int:tid>")
+    def api_nav_tracking_detail(tid: int) -> Any:
+        from quant_research_engine.gui.saas import nav_tracking as nav_mod
+        engine = _get_engine(app)
+        uid = _current_user_id(app, engine)
+        if uid is None:
+            return jsonify({"ok": False, "error": "未登录"}), 401
+        _ensure_nav_ready(engine)
+        with engine.connect() as conn:
+            pol, is_admin, _ = _nav_ctx(conn, uid)
+            row = _nav_get_owned(conn, tid, uid)
+            if row is None:
+                return jsonify({"ok": False, "error": "跟踪不存在"}), 404
+            daily = conn.execute(text(
+                "SELECT trade_date::text AS trade_date, equity, daily_return, total_return, excess_return, "
+                "benchmark_close, cash, market_value, n_positions, n_entries, n_exits, detail_json AS events "
+                "FROM strategy_nav_tracking_daily WHERE tracking_id=:tid AND binding_version=:ver "
+                "ORDER BY trade_date DESC LIMIT 120"
+            ), {"tid": tid, "ver": int(row["binding_version"])}).mappings().all()
+            used = _nav_active_used(conn, uid)
+        tracking = _nav_view(dict(row))
+        tracking["last_trade_date"] = str(row["last_trade_date"])[:10] if row["last_trade_date"] else None
+        tracking["freeze_date"] = str(row["freeze_date"])[:10] if row["freeze_date"] else None
+        return jsonify({"ok": True, "tracking": tracking,
+                        "daily": _jsonable([dict(r) for r in reversed(daily)]),
+                        "slot": nav_mod.policy_slot_view(pol, used, is_admin=is_admin)})
+
+    @app.post("/api/saas/nav-trackings/<int:tid>/pause")
+    def api_nav_tracking_pause(tid: int) -> Any:
+        from quant_research_engine.gui.saas import nav_tracking as nav_mod
+        engine = _get_engine(app)
+        uid = _current_user_id(app, engine)
+        if uid is None:
+            return jsonify({"ok": False, "error": "未登录"}), 401
+        _ensure_nav_ready(engine)
+        with engine.begin() as conn:
+            row = _nav_get_owned(conn, tid, uid)
+            if row is None:
+                return jsonify({"ok": False, "error": "跟踪不存在"}), 404
+            conn.execute(text("UPDATE strategy_nav_trackings SET status='paused', updated_at=now() WHERE id=:id"),
+                         {"id": tid})
+        return jsonify({"ok": True, "status": "paused"})
+
+    @app.post("/api/saas/nav-trackings/<int:tid>/resume")
+    def api_nav_tracking_resume(tid: int) -> Any:
+        from quant_research_engine.gui.saas import nav_tracking as nav_mod
+        engine = _get_engine(app)
+        uid = _current_user_id(app, engine)
+        if uid is None:
+            return jsonify({"ok": False, "error": "未登录"}), 401
+        _ensure_nav_ready(engine)
+        try:
+            with engine.begin() as conn:
+                pol, is_admin, _ = _nav_ctx(conn, uid, lock=True)
+                row = _nav_get_owned(conn, tid, uid)
+                if row is None:
+                    raise nav_mod.NavError("跟踪不存在", 404)
+                if row["status"] == "active":
+                    return jsonify({"ok": True, "status": "active", "deduped": True})
+                used = _nav_active_used(conn, uid)
+                limit = int(pol.get("max_nav_trackings", 0) or 0)
+                if not is_admin and used >= limit:
+                    raise nav_mod.NavError(f"净值跟踪槽位已满（{used}/{limit}），请先暂停其他跟踪", 403)
+                conn.execute(text("UPDATE strategy_nav_trackings SET status='active', updated_at=now() WHERE id=:id"),
+                             {"id": tid})
+        except nav_mod.NavError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), exc.status_code
+        return jsonify({"ok": True, "status": "active"})
+
+    @app.post("/api/saas/nav-trackings/<int:tid>/refresh")
+    def api_nav_tracking_refresh(tid: int) -> Any:
+        from quant_research_engine.gui.saas import nav_tracking as nav_mod
+        engine = _get_engine(app)
+        uid = _current_user_id(app, engine)
+        if uid is None:
+            return jsonify({"ok": False, "error": "未登录"}), 401
+        _ensure_nav_ready(engine)
+        with engine.begin() as conn:
+            row = _nav_get_owned(conn, tid, uid)
+            if row is None:
+                return jsonify({"ok": False, "error": "跟踪不存在"}), 404
+            if row["status"] != "active":
+                return jsonify({"ok": False, "error": "跟踪已暂停，请先恢复"}), 400
+            job_id, deduped = nav_mod.enqueue_nav_job(conn, dict(row))
+        return jsonify({"ok": True, "job_id": job_id, "deduped": deduped})
+
+    @app.post("/api/saas/nav-trackings/<int:tid>/rebind")
+    def api_nav_tracking_rebind(tid: int) -> Any:
+        from quant_research_engine.gui.saas import nav_tracking as nav_mod
+        engine = _get_engine(app)
+        uid = _current_user_id(app, engine)
+        if uid is None:
+            return jsonify({"ok": False, "error": "未登录"}), 401
+        _ensure_nav_ready(engine)
+        data = request.get_json(silent=True) or {}
+        try:
+            sid = int(data.get("strategy_id") or 0)
+            base_job_id = int(data["base_job_id"]) if data.get("base_job_id") is not None else None
+        except (TypeError, ValueError):
+            return jsonify({"ok": False, "error": "strategy_id/base_job_id 须为整数"}), 400
+        try:
+            with engine.begin() as conn:
+                pol, _, _ = _nav_ctx(conn, uid, lock=True)
+                row = _nav_get_owned(conn, tid, uid)
+                if row is None:
+                    raise nav_mod.NavError("跟踪不存在", 404)
+                sel = nav_mod.validate_base_selection(
+                    conn, uid=uid, strategy_id=sid, base_job_id=base_job_id, pol=pol)
+                if (int(row["strategy_id"]) == sel["strategy_id"]
+                        and int(row["base_job_id"]) == sel["base_job_id"]):
+                    job_id, _ = nav_mod.enqueue_nav_job(conn, dict(row))
+                    return jsonify({"ok": True, "tracking_id": tid, "job_id": job_id,
+                                    "binding_version": int(row["binding_version"]), "rebind_used": _nav_view(dict(row))["rebind_used"]})
+                cycle, used = nav_mod._rebind_usage(dict(row))
+                limit = int(row["rebind_limit"] or nav_mod.REBIND_MONTHLY_LIMIT)
+                if used >= limit:
+                    raise nav_mod.NavError(f"本自然月换绑已达 {limit} 次上限，暂停/恢复不消耗换绑次数", 403)
+                new_ver = int(row["binding_version"]) + 1
+                conn.execute(text(
+                    "UPDATE strategy_nav_trackings SET strategy_id=:sid, base_job_id=:bid, base_run_id=:run, "
+                    "base_params=CAST(:bp AS jsonb), base_yaml=:y, yaml_sha256=:yh, baseline_total_return=:btr, "
+                    "binding_version=:ver, freeze_date=NULL, freeze_equity=NULL, base_benchmark_close=NULL, "
+                    "last_trade_date=NULL, last_equity=NULL, rebind_cycle_start=:cyc, rebind_count=:cnt, updated_at=now() "
+                    "WHERE id=:id"
+                ), {"sid": sel["strategy_id"], "bid": sel["base_job_id"], "run": sel["base_run_id"],
+                    "bp": json.dumps(sel["base_params"]), "y": sel["base_yaml"], "yh": sel["yaml_sha256"],
+                    "btr": sel["baseline_total_return"], "ver": new_ver, "cyc": cycle, "cnt": used + 1, "id": tid})
+                fresh = dict(conn.execute(text("SELECT * FROM strategy_nav_trackings WHERE id=:id"), {"id": tid}).mappings().one())
+                job_id, _ = nav_mod.enqueue_nav_job(conn, fresh)
+                return jsonify({"ok": True, "tracking_id": tid, "job_id": job_id,
+                                "binding_version": new_ver, "rebind_used": used + 1})
+        except nav_mod.NavError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), exc.status_code
+
+    @app.post("/api/saas/internal/nav-trackings/refresh-all")
+    def api_nav_trackings_refresh_all() -> Any:
+        from quant_research_engine.gui.saas import nav_tracking as nav_mod
+        denied = _check_worker_auth(app)
+        if denied is not None:
+            return denied
+        engine = _get_engine(app)
+        _ensure_nav_ready(engine)
+        data = request.get_json(silent=True) or {}
+        try:
+            limit = max(1, min(500, int(data.get("limit") or 100)))
+        except (TypeError, ValueError):
+            return jsonify({"ok": False, "error": "limit 须为整数"}), 400
+        target_date = str(data["target_date"])[:10] if data.get("target_date") else None
+        enqueued = deduped = 0
+        with engine.begin() as conn:
+            rows = conn.execute(text(
+                "SELECT * FROM strategy_nav_trackings WHERE status='active' ORDER BY id LIMIT :lim"
+            ), {"lim": limit}).mappings().all()
+            for r in rows:
+                _, was_dedup = nav_mod.enqueue_nav_job(conn, dict(r), target_date=target_date)
+                if was_dedup:
+                    deduped += 1
+                else:
+                    enqueued += 1
+        return jsonify({"ok": True, "enqueued": enqueued, "deduped": deduped})
+
     # --- 我的策略库（QRE-SAAS-D3）：登录会员保存/复用/管理策略 YAML ---
     # 提交回测时按 (user_id, name) upsert 复用；删除仅允许无回测引用的策略。
 
@@ -3784,7 +4068,7 @@ def create_saas_app() -> Flask:
             rows = conn.execute(
                 text(
                     "SELECT tier, daily_full_limit, max_codes, max_days, max_factor_fields, "
-                    "max_factor_tables, max_watches, scan_enabled FROM tier_policies "
+                    "max_factor_tables, max_watches, max_nav_trackings, scan_enabled FROM tier_policies "
                     "ORDER BY CASE tier WHEN 'guest' THEN 0 WHEN 'member' THEN 1 "
                     "WHEN 'paid' THEN 2 ELSE 3 END, tier"
                 )
@@ -4234,6 +4518,13 @@ def create_saas_app() -> Flask:
                 })
         # QRE-SAAS-FIRST-SUCCESS-UX-001：排队位置 + worker 在线布尔（只读口径复用）
         item.update(_job_runtime_fields(engine, row))
+        if uid is not None:
+            from quant_research_engine.gui.saas import rc_pricing
+            rc_pricing.ensure_resource_table(engine)
+            with engine.connect() as conn:
+                ru = rc_pricing.load_resource_for_api(conn, job_id)
+            if ru is not None:
+                item["resource_usage"] = ru
         if row["status"] == "completed":
             item["result"] = {
                 "summary": _jsonable(row["result_summary"]),
@@ -4469,6 +4760,8 @@ def create_saas_app() -> Flask:
         progress = data.get("progress")
         message = data.get("message")
         engine = _get_engine(app)
+        from quant_research_engine.gui.saas import rc_pricing
+        rc_pricing.ensure_resource_table(engine)
         with engine.begin() as conn:
             _reap_expired(conn)
             _touch_worker(conn, worker_id)
@@ -4480,12 +4773,16 @@ def create_saas_app() -> Flask:
                     "progress_message = COALESCE(:message, progress_message), "
                     "status = CASE WHEN status = 'leased' THEN 'running' ELSE status END "
                     "WHERE id = :id AND status IN ('leased','running','uploading') AND leased_by = :wid "
-                    "RETURNING id, lease_expires_at, cancel_requested, status"
+                    "RETURNING id, user_id, lease_expires_at, cancel_requested, status"
                 ),
                 {"mins": _lease_minutes(app), "id": job_id, "wid": worker_id,
                  "progress": progress if progress is None else int(progress),
                  "message": None if message is None else str(message)},
             ).mappings().first()
+            if row is not None and isinstance(data.get("resource_usage"), dict):
+                rc_pricing.record_resource_snapshot(
+                    conn, job_id=job_id, user_id=row["user_id"],
+                    usage=data["resource_usage"], state="live_estimated")
         if row is None:
             return jsonify({"ok": False, "error": "任务不存在、非运行中或 leased_by 不匹配"}), 409
         return jsonify({
@@ -4739,8 +5036,9 @@ def create_saas_app() -> Flask:
         data = request.get_json(silent=True) or {}
         worker_id = str(data.get("worker_id") or "").strip()
         engine = _get_engine(app)
-        from quant_research_engine.gui.saas import metering
+        from quant_research_engine.gui.saas import metering, rc_pricing
         metering.ensure_usage_ledger(engine)
+        rc_pricing.ensure_resource_table(engine)
         with engine.begin() as conn:
             job = conn.execute(
                 text("SELECT jobs.*, COALESCE(jobs.input_snapshot->>'yaml', strategies.yaml) AS strategy_yaml, "
@@ -4763,6 +5061,20 @@ def create_saas_app() -> Flask:
                     {"id": job_id},
                 )
                 return jsonify({"ok": True, "status": "canceled"})
+
+            if isinstance(data.get("resource_usage"), dict):
+                summary_obj = data.get("summary") if isinstance(data.get("summary"), dict) else {}
+                tr_raw = summary_obj.get("total_trade_count")
+                rc_pricing.record_resource_snapshot(
+                    conn, job_id=job_id, user_id=job["user_id"], usage=data["resource_usage"],
+                    state="final", trades_override=tr_raw)
+            if job["kind"] == "nav_tracking":
+                from quant_research_engine.gui.saas import nav_tracking as nav_mod
+                try:
+                    nav_res = nav_mod.apply_nav_job_result(conn, dict(job), data)
+                except nav_mod.NavError as exc:
+                    return jsonify({"ok": False, "error": str(exc)}), exc.status_code
+                return jsonify(nav_res)
 
             summary = data.get("summary") or {}
             chart_data = data.get("chart_data") or {}
@@ -4942,6 +5254,8 @@ def create_saas_app() -> Flask:
         error_message = str(data.get("error_message") or data.get("error") or "worker 报告失败")
         retryable = bool(data.get("retryable", error_class not in NON_RETRYABLE))
         engine = _get_engine(app)
+        from quant_research_engine.gui.saas import rc_pricing
+        rc_pricing.ensure_resource_table(engine)
         with engine.begin() as conn:
             job = conn.execute(
                 text("SELECT * FROM jobs WHERE id = :id FOR UPDATE"),
@@ -4951,6 +5265,11 @@ def create_saas_app() -> Flask:
                 return jsonify({"ok": False, "error": "任务不存在"}), 404
             if job["status"] not in ("leased", "running", "uploading") or job["leased_by"] != worker_id:
                 return jsonify({"ok": False, "error": "任务非当前 worker 持有"}), 409
+            if (isinstance(data.get("resource_usage"), dict)
+                    and (error_class == "canceled" or not retryable or job["attempts"] >= job["max_attempts"])):
+                rc_pricing.record_resource_snapshot(
+                    conn, job_id=job_id, user_id=job["user_id"],
+                    usage=data["resource_usage"], state="interrupted_estimate")
             if error_class == "canceled":
                 conn.execute(
                     text("UPDATE jobs SET status='canceled', error_class='canceled', "
@@ -6218,7 +6537,7 @@ def create_saas_app() -> Flask:
         with engine.connect() as conn:
             rows = conn.execute(
                 text("SELECT tier, daily_full_limit, max_codes, max_days, "
-                     "max_factor_fields, max_factor_tables, updated_at "
+                     "max_factor_fields, max_factor_tables, max_nav_trackings, updated_at "
                      "FROM tier_policies ORDER BY tier")
             ).mappings().all()
         return jsonify({"ok": True, "policies": _jsonable([dict(r) for r in rows])})
@@ -6233,7 +6552,7 @@ def create_saas_app() -> Flask:
             return jsonify({"ok": False, "error": "非法角色名"}), 400
         data = request.get_json(silent=True) or {}
         fields: dict[str, int] = {}
-        for k in _POLICY_KEYS:
+        for k in tuple(_POLICY_KEYS) + tuple(_POLICY_INT_KEYS):
             if k in data:
                 try:
                     v = int(data[k])

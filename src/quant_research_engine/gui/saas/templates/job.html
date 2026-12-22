@@ -120,6 +120,11 @@
 
     {# QRE-PERF-METRICS-CONTRACT：风险调整收益（α/β/IR）。全 null 时 JS 整块隐藏，不留空壳 #}
     <div class="metric-strip" id="ra-strip" style="display:none"></div>
+    <div class="card hidden" id="resource-usage-card" style="margin-top:12px">
+      <div class="chart-title">资源消耗 <button type="button" class="tip-trigger" data-tip="按任务实际CPU时间、峰值内存、磁盘读取与成交笔数折算的资源当量（RC，100万RC=1次历史中位全期全量回测资源）。当前仅作透明展示与模拟计量，不从会员额度或余额中扣费；平台异常中断不计入用户消耗。" aria-label="资源消耗RC说明">?</button></div>
+      <div id="resource-usage-main" style="font-size:20px;font-weight:700;color:var(--ink);margin:8px 0"></div>
+      <div class="metric-strip" id="resource-usage-strip"></div>
+    </div>
 
     <div class="chart-box" id="box-main">
       <div class="chart-title">策略收益 vs 指数 <button type="button" class="tip-trigger" id="curve-tip" data-tip="统一采用初始资金账户口径：每只股票从回测起点即预留初始资金；新股上市前持有现金，在市期间计入真实权益，期末结转最终权益。组合累计收益率 = Σ账户权益 ÷ Σ初始资金 − 1；区间收益率 = 区间末累计净值 ÷ 区间初累计净值 − 1；超额收益 = 策略区间收益率 − 同期上证指数区间收益率。总指标、收益曲线、区间卡与重播均使用同一序列。拖动滑块或滚轮缩放区间。" aria-label="收益曲线说明">?</button>
@@ -177,6 +182,7 @@
         <div class="result-action-buttons">
           <button class="btn btn-primary" id="btn-save-lib">保存到我的策略库</button>
           <button class="btn btn-ghost" id="btn-signal-open">提示交易信号</button>
+          <button class="btn btn-ghost" id="btn-nav-track" style="display:none">开启净值跟踪</button>
           <span class="result-action-status" id="action-status"></span>
         </div>
         <div id="signal-panel" class="hidden" style="margin-top:12px;border-top:1px dashed var(--line);padding-top:12px">
@@ -1610,6 +1616,24 @@ async function initResultActions(jobData, chart){
   const sid = job.strategy_id;
   if (!sid){ syncResultActionCard(); return; }
   const box = document.getElementById('box-actions');
+  const navBtn = document.getElementById('btn-nav-track');
+  if (navBtn){
+    const canTrack = (job.kind === 'full' || !job.kind);
+    navBtn.style.display = canTrack ? '' : 'none';
+    if (canTrack && navBtn.dataset.bound !== '1'){
+      navBtn.dataset.bound = '1';
+      navBtn.addEventListener('click', async () => {
+        navBtn.disabled = true;
+        try {
+          const r = await apiFetch('/api/saas/nav-trackings', {json: {strategy_id: sid, base_job_id: Number(JOB_ID)}});
+          const d = await r.json();
+          const stEl = document.getElementById('action-status');
+          if (!d.ok){ if (stEl) stEl.textContent = d.error || '开启净值跟踪失败'; navBtn.disabled = false; return; }
+          location.href = '/saas/nav-tracking?focus=' + d.tracking_id;
+        } catch (e) { const stEl = document.getElementById('action-status'); if (stEl) stEl.textContent = '开启净值跟踪请求失败'; navBtn.disabled = false; }
+      });
+    }
+  }
   if (box.dataset.actionsBound === 'true'){ syncResultActionCard(); return; }
   box.dataset.actionsBound = 'true';
   box.classList.remove('hidden');
@@ -1867,7 +1891,52 @@ if (new URLSearchParams(location.search).get('guest') === '1'){
 }
 document.getElementById('btn-smoke-approve').onclick = () => reviewSmoke('approve');
 document.getElementById('btn-smoke-reject').onclick = () => reviewSmoke('reject');
+function renderResourceUsage(ru){
+  const card = document.getElementById('resource-usage-card');
+  if (!card) return false;
+  if (!ru || typeof ru !== 'object' || !ru.rc_value){ card.classList.add('hidden'); return false; }
+  const raw = ru.raw || {};
+  const title = ru.state === 'final' ? '本次消耗 ' + Number(ru.rc_value).toLocaleString('zh-CN') + ' RC（最终实测·模拟未扣费）'
+    : (ru.state === 'interrupted_estimate' ? '估算消耗 ' + Number(ru.rc_value).toLocaleString('zh-CN') + ' RC（异常中断·不计入扣费）'
+    : '当前暂估 ' + Number(ru.rc_value).toLocaleString('zh-CN') + ' RC（实时暂估·模拟未扣费）');
+  document.getElementById('resource-usage-main').textContent = title;
+  const fmtSec = v => (v === null || v === undefined) ? '—' : Number(v).toFixed(1) + ' 秒';
+  const fmtMb = v => (v === null || v === undefined) ? '—' : Number(v).toFixed(0) + ' MB';
+  const fmtGb = v => (v === null || v === undefined) ? '—' : Number(v).toFixed(2) + ' GB';
+  document.getElementById('resource-usage-strip').innerHTML =
+    '<div class="metric-card"><div class="m-label">已运行CPU时间</div><div class="m-value">' + fmtSec(raw.exec_seconds) + '</div></div>'
+    + '<div class="metric-card"><div class="m-label">峰值内存</div><div class="m-value">' + fmtMb(raw.rss_peak_mb) + '</div></div>'
+    + '<div class="metric-card"><div class="m-label">磁盘读取</div><div class="m-value">' + fmtGb(raw.io_read_gb) + '</div></div>'
+    + '<div class="metric-card"><div class="m-label">成交笔数</div><div class="m-value">' + (raw.trades || 0) + '</div></div>';
+  card.classList.remove('hidden');
+  return ru.state === 'final';
+}
+
+function initResourceUsageCard(){
+  if (!saasToken()) return;
+  const tick = async () => {
+    try {
+      const resp = await apiFetch('/api/saas/jobs/' + JOB_ID, {redirectOn401:false});
+      if (!resp.ok) return false;
+      const data = await resp.json();
+      if (!data.ok || !data.job) return false;
+      return renderResourceUsage(data.job.resource_usage);
+    } catch (e) {
+      // 资源卡为附加只读信息，接口暂不可用时保持隐藏，不影响回测主流程。
+      return false;
+    }
+  };
+  tick().then(done => {
+    if (done) return;
+    const timer = setInterval(async () => {
+      if (document.hidden) return;
+      if (await tick()) clearInterval(timer);
+    }, 10000);
+  });
+}
+
 initSmokeReview();
+initResourceUsageCard();
 poll();
 </script>
 {% endblock %}

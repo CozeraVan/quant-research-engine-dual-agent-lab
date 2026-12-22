@@ -72,6 +72,16 @@
       </div>
     </div>
 
+    <div class="card" id="sd-nav-card">
+      <h2>净值跟踪 <button type="button" class="tip-trigger" data-tip="锁定某次已完成的正式回测（batch模式、非追踪止损），在每日数据与因子入库后按原策略快照增量推进组合净值与买卖点。占用净值跟踪槽位，不扣回测次数与SU，与上方信号监控相互独立。" aria-label="净值跟踪说明">?</button></h2>
+      <div id="sd-nav-body" style="margin-top:8px;color:var(--ink)">加载中…</div>
+      <div id="sd-nav-form" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px">
+        <select id="sd-nav-base"></select>
+        <button class="btn-sm btn-primary" id="sd-nav-enable" type="button">开启净值跟踪</button>
+      </div>
+      <div id="sd-nav-status" style="margin-top:8px;color:var(--ink)"></div>
+    </div>
+
     <div class="card">
       <h2>该策略信号记录 <span class="opt">（日线收盘后 T+1 参考，不构成投资建议）</span>
         <a href="/saas/signals" style="font-size:14.5px;font-weight:400;margin-left:8px">查看全部 →</a></h2>
@@ -119,6 +129,7 @@
       st.name + '（#' + st.id + '）· 创建于 ' + fmt(st.created_at) + ' · 最近更新 ' + fmt(st.updated_at);
     renderSource();
     renderJobs(d.jobs || []);
+    renderNavCard(d.jobs || []);
     renderWatch(d.watch, d.recent_signals_7d || 0);
     loadSigPage(1);
     // 信号区可见即视为已读（「个人信息」导航红点清零）
@@ -250,6 +261,40 @@
     tbody.querySelectorAll('.row-link').forEach(function(tr){
       tr.addEventListener('click', function(){ location.href = tr.dataset.href; });
     });
+  }
+
+  function renderNavCard(jobs){
+    var body = document.getElementById('sd-nav-body');
+    var sel = document.getElementById('sd-nav-base');
+    var btn = document.getElementById('sd-nav-enable');
+    var statusEl = document.getElementById('sd-nav-status');
+    if (!body || !sel || !btn) return;
+    var fullJobs = (jobs || []).filter(function(j){ return j.status === 'completed' && (j.kind === 'full' || !j.kind); });
+    sel.innerHTML = fullJobs.length ? fullJobs.map(function(j){
+      return '<option value="' + esc(j.job_id) + '">基线回测 #' + esc(j.job_id) + '（' + esc(j.date_start || '—') + ' ~ ' + esc(j.date_end || '—') + '）</option>';
+    }).join('') : '<option value="">暂无已完成的正式回测</option>';
+    btn.disabled = !fullJobs.length;
+    apiFetch('/api/saas/nav-trackings', {redirectOn401:false}).then(function(r){ return r.json(); }).then(function(d){
+      if (!d.ok) return;
+      var mine = (d.trackings || []).filter(function(t){ return Number(t.strategy_id) === Number(sid); });
+      if (mine.length){
+        body.innerHTML = mine.map(function(t){
+          return '<div style="margin-bottom:6px;color:var(--ink)">已开启净值跟踪（' + (t.status === 'active' ? '跟踪中' : '已暂停') + ' · 数据截至 ' + esc(t.last_trade_date || '待推进') + '） <a href="/saas/nav-tracking?focus=' + esc(t.id) + '">查看净值跟踪详情 →</a></div>';
+        }).join('');
+      } else {
+        var slot = d.slot || {};
+        body.textContent = '当前跟踪槽位：已用 ' + (slot.used || 0) + ' / ' + (slot.unlimited ? '不限' : (slot.limit || 0)) + '。开启后不扣回测次数，每日收盘数据入库后自动更新净值。';
+      }
+    }).catch(function(e){ body.textContent = '跟踪状态读取失败：' + e.message; });
+    btn.onclick = function(){
+      var bid = Number(sel.value);
+      if (!bid){ statusEl.textContent = '请先完成一次正式回测作为基线'; return; }
+      btn.disabled = true;
+      apiFetch('/api/saas/nav-trackings', {json: {strategy_id: sid, base_job_id: bid}}).then(function(r){ return r.json().then(function(d){ return {code:r.status, d:d}; }); }).then(function(res){
+        if (!res.d.ok){ statusEl.textContent = res.d.error || '开启失败'; btn.disabled = false; return; }
+        location.href = '/saas/nav-tracking?focus=' + res.d.tracking_id;
+      }).catch(function(e){ statusEl.textContent = '请求失败：' + e.message; btn.disabled = false; });
+    };
   }
 
   function currentYaml(){

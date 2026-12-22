@@ -274,6 +274,9 @@ def execute_job(job: dict[str, Any], *, work_base: str | Path | None = None,
     if job.get("kind") == "stock_pool":
         from quant_research_engine.stock_pool import execute_stock_pool_job
         return execute_stock_pool_job(job)
+    if job.get("kind") == "nav_tracking":
+        from quant_research_engine.worker.nav_tracking import execute_nav_tracking_job
+        return execute_nav_tracking_job(job)
     strategy = job.get("strategy") or {}
     yaml_text = str(strategy.get("yaml") or "").strip()
     if not yaml_text:
