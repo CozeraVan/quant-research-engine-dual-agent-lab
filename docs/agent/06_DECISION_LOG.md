@@ -1737,3 +1737,9 @@ No open questions remain.
 
 - A1 `quoted` 预估采用透明模型 `T=30+795.92w`（w=1锚定新引擎全量825.92s）、TR=113672w、IO=40w、M=w^0.25平滑锚定6.38GB，给中位与宽区间以及未截断`sfu_ratio=s/S_ref`；无状态端点不写库不扣费，冒烟确认必须按`smoke_reviews.full_params`而非冒烟小样本参数估算。
 - A2 超槽收敛策略固定为「保留最新开启（created_at DESC,id DESC）的前limit条active」，超出自动暂停并写`pause_reason='tier_slot_limit'`、取消其queued任务但完整保留历史；在列表读、创建/恢复和`refresh-all`入队前统一收敛，避免不登录用户持续占用日更算力。admin不受限。
+
+## 2026-12-22 个人收款自助闭环与NL跨表唯一纠错决策
+
+- 人工收款不新增订单状态枚举，沿用 `pending` 并加可空 `review_submitted_at/payer_ref/payer_note` 区分“待付款”与“待核对”，避免迁移状态 CHECK 约束；已交凭证的 manual 单豁免 TTL 过期，提交时延长expires_at至少72h。
+- 应用角色（非表owner）不做运行时 ALTER：`ensure_payment_tables` 保持表存在即缓存早退；新列一律由 `postgres` 角色增量迁移并写入 `cloud_schema.sql`。人工确认必须金额严格相等+`external_ref`跨单唯一，确认后复用 `fulfill_order` 同事务幂等发权益，admin之外任何接口都不能直接把 manual 单变为已支付。
+- NL 因子纠错只对“注册表唯一canonical且目标表真实含列”放开跨表自动改写（`via=registry_cross_table`），模糊/多候选跨表仍只给候选不改写，兼顾不卡死与不错配原则。

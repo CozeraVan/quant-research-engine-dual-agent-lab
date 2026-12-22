@@ -1,5 +1,11 @@
 # Review Report
 
+## 2026-12-22 个人收款闭环与NL跨表自审
+
+- **Review Status**：PASS（无Required Fixes；已部署ECS，默认支付关闭状态经生产接口核验；已获用户授权commit/push）。
+- **资金安全控制**：实付金额与订单价严格相等才发权益；`external_ref` 唯一索引+前置查重保证一笔转账只能给一个订单入账；行锁 `FOR UPDATE` + `fulfill_order` 幂等保证重复点击/重试不重复发权益；未配收款码或未开开关时 fail-closed；高档会员未到期买低档仍由 `fulfill_order` 抛 ValueError 回滚拒绝；用户侧不能自己确认到账，只能提交参考信息，最终确认仅限 admin。
+- **回归证据**：新增 `tests/test_manual_payment_self_service.py`（先RED 2 failed后GREEN）与 `tests/test_nl_cross_table_correction.py`（先RED后GREEN）。支付/Round1B/membership 15 passed；NL相关45 passed；模板JS/静默/灰字/console 129 passed；支付+NL整批128 passed。全量 `uv run pytest -q`：**4168 passed, 38 skipped, 0 failed, 2 errors（712.42s）**——2 个 error 均为测试 body 已通过后的 fixture teardown 阶段 `DROP DATABASE ... WITH (FORCE)` 报 `permission denied to terminate process`（后端存在其他角色连接，`van` 无 pg_signal_backend 权限终止）；两项单独复跑 **2 passed in 1.18s**，残留临时测试库已用 postgres 超级用户清理。判定非代码回归。
+
 ## 2026-12-22 A1/A2 自审报告
 
 - **Review Status**：PASS（自审无Required Fixes；已按R-DEPLOY-001部署ECS并通过公网只读/无状态接口验证；已获用户授权commit/push）。

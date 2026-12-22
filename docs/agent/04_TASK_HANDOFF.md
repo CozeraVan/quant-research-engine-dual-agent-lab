@@ -1,5 +1,13 @@
 # Task Handoff
 
+## 2026-12-22 个人收款闭环与NL跨表纠错（已部署并获授权提交）
+
+- 两项均已完成、全量测试全部用例主体通过并部署 ECS（默认支付关闭未变）。**代码已获用户授权commit/push**。回滚点 `/tmp/qre-deploy-20261222T133624Z.bak`。
+- **开通个人收款内测所需步骤（当前刻意未做，留给用户决定）**：
+  1. 提供个人收款码图片，上传到 `src/quant_research_engine/gui/static/manual-qr.png` 并通过 `./deploy/saas/deploy-ecs.sh src/quant_research_engine/gui/static/manual-qr.png` 部署（公网可访问路径 `/static/manual-qr.png`，供买家扫码显示）。
+  2. 在 ECS `/etc/qre-saas.env` 配置（不要改动打印其他密钥）：`QRE_PAYMENT_ENABLED=1`、`QRE_MANUAL_PAYMENT_ENABLED=1`、`QRE_MANUAL_PAYMENT_QR_URL=/static/manual-qr.png`，并设 `QRE_PAYMENT_ALLOWED_USER_IDS` 为首批内测用户ID逗号分隔（或先只放本人ID自测；`*` 为全部登录用户，不建议未验证前全开）。然后重启 `qre-saas`（配置项均由 `_cfg` 读取 app.config/env）。
+  3. 小范围验收链：内测账号在 `/saas/membership` 点购买 → 同意协议创建 manual 单 → 扫码付款并填单号提交核对 → 9090「人工收款履约 → 待核对个人收款队列」核对实付与参考号点「确认发权益」→ 用户页面自动变为权益已生效。9.9 单次与三档会员同流程可用。
+
 ## 2026-12-22 A1/A2 已部署并获用户授权提交
 
 - A1提交前RC预估卡与A2超槽自动暂停/策略库跟踪标识已实现、全量4162 passed（0 failed）并部署ECS（Worker未改动无需重启）。用户已授权commit/push；回滚副本`/tmp/qre-deploy-20261222T120159Z.bak`（及115937Z批）。

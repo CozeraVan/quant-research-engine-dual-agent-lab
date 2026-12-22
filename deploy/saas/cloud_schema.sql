@@ -898,6 +898,9 @@ END $$;
 ALTER TABLE membership_orders ADD COLUMN IF NOT EXISTS terms_version TEXT;
 ALTER TABLE membership_orders ADD COLUMN IF NOT EXISTS accepted_terms_at TIMESTAMPTZ;
 ALTER TABLE membership_orders ADD COLUMN IF NOT EXISTS payment_code_url TEXT;
+ALTER TABLE membership_orders ADD COLUMN IF NOT EXISTS payer_ref TEXT;
+ALTER TABLE membership_orders ADD COLUMN IF NOT EXISTS payer_note TEXT;
+ALTER TABLE membership_orders ADD COLUMN IF NOT EXISTS review_submitted_at TIMESTAMPTZ;
 CREATE TABLE IF NOT EXISTS refunds (
     id TEXT PRIMARY KEY,order_id TEXT NOT NULL UNIQUE REFERENCES membership_orders(id),
     channel_refund_id TEXT,amount_cents INT NOT NULL,status TEXT NOT NULL,

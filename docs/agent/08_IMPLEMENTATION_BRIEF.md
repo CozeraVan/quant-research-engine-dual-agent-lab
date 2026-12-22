@@ -2042,3 +2042,9 @@ KIMI_CODE 布置，Step 5 实施（2026-10-25，用户批准按统一 Todo 推�
 - 改动面：`rc_pricing.py`（quote 估算纯函数）、`nav_tracking.py`（`pause_reason` 懒补列、`enforce_slot_limit`）、`app.py`（estimate-rc 端点、strategies 列表带跟踪状态、refresh-all/列表/创建/恢复触发超槽收敛、smoke_review 返回 full_params）、`cloud_schema.sql`（`pause_reason`）、`new.html`（运行卡预估块）、`job.html`（冒烟确认卡预估块）、`_records_scripts.html`（跟踪状态链接）。
 - 验证命令：`uv run pytest tests/test_rc_quote_and_nav_a2.py tests/test_rc_pricing_m0.py tests/test_nav_tracking_api.py tests/test_nav_tracking_worker.py tests/test_nav_roller_incremental.py -q`；再跑 `test_gui_saas.py`、`test_gui_saas_pages.py`、`test_saas_membership_auth.py`、`test_gui_saas_console.py`、`test_template_inline_js_syntax.py`、`test_no_silent_failure_patterns.py` 与全量 `pytest -q`。
 - 部署纪律：先备份 ECS 受影响文件与 `strategy_nav_trackings` 表结构，执行 `ALTER TABLE ... ADD COLUMN IF NOT EXISTS pause_reason`（纯增量可空列），再用 `deploy-ecs.sh` 部署并验证公网。
+
+## 2026-12-22 Brief：个人收款自助闭环与 NL 跨表唯一纠错
+
+- CR：`change_requests/CR-2026-12-22_manual_self_service_and_nl_crossfix.md`（用户「批准都做」）。
+- 验证命令：`uv run pytest tests/test_manual_payment_self_service.py tests/test_nl_cross_table_correction.py tests/test_membership_orders.py tests/test_prelaunch_round1_b.py tests/test_gui_factor_correction.py tests/test_nl_factor_pipeline.py tests/test_gui_saas_console.py tests/test_saas_membership_page.py -q`，加模板 JS 语法与静默失败守卫、灰字文案守卫，最终全量 `pytest -q`。
+- 生产顺序：先备份 ECS 文件与 `membership_orders` 结构 → 以 `postgres` 角色执行 3 个可空列 `ADD COLUMN IF NOT EXISTS` → `deploy-ecs.sh` 部署代码模板 → 验证公网默认仍关闭（`can_purchase=False`）与开关未开时不破坏原行为。**不擅自打开 `QRE_PAYMENT_ENABLED` / `QRE_MANUAL_PAYMENT_ENABLED`，不发起真实支付**，开关与收款码 URL 留给用户决定并配置后启用。

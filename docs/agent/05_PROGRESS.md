@@ -666,6 +666,10 @@
 
 # Progress Tracker
 
+## 2026-12-22 个人收款闭环与NL跨表纠错部署
+
+- 个人收款自助下单→用户提交凭证→9090核对发权益（复用幂等 `fulfill_order`、金额严格一致、收款参考号防重用）与 NL 注册表唯一跨表自动纠错（解决 `macds` 放错非空表）已实现并部署 ECS，生产支付开关保持关闭未动。全量 4168 passed/38 skipped/0 failed，另有 2 个仅 teardown 删库权限的 ERROR（单测复跑 2 passed，非代码问题）。未commit/push，待用户验收。
+
 ## 2026-12-22 A1/A2 完成并部署
 
 - A1提交前RC预估（`estimate_rc_quote`+`/api/saas/estimate-rc`+new运行卡/冒烟全量确认卡）与A2（降级/调小槽位自动暂停超出的active跟踪、取消queued任务并留历史、策略库列表跟踪状态链接）已落地并部署ECS。价格与扣费不动。最终全量**4162 passed, 38 skipped, 0 failed（695.02s）**，公网接口实测正常；未commit/push，待人工验收。

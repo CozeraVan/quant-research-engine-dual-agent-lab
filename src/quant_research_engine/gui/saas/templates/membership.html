@@ -53,6 +53,14 @@
     </div>
     <div id="payment-pending" hidden>
       <img id="payment-qr" alt="微信支付二维码" width="280" height="280" hidden>
+      <div id="manual-pay-box" hidden style="border:1px solid var(--line);border-radius:10px;padding:14px;margin:10px 0;text-align:left">
+        <div style="margin-bottom:6px;font-weight:600">个人收款扫码支付 <button type="button" class="tip-trigger" data-tip="请用手机扫码并支付订单精确金额，建议转账备注填写下方订单尾号。付款后填写转账单号（或后几位）并点提交核对；管理员核对实际到账后自动开通权益，您也可以关闭本窗口稍后在订单记录查看。" aria-label="个人收款说明">?</button></div>
+        <img id="manual-pay-qr-img" alt="个人收款二维码" width="240" height="240" style="display:block;margin:8px auto;max-width:100%" hidden>
+        <div id="manual-pay-hint" style="color:var(--ink);margin-bottom:10px"></div>
+        <label>转账单号或后几位<input id="manual-payer-ref" type="text" maxlength="128" placeholder="必填（4～128字符），便于核对唯一到账" style="width:100%;margin:6px 0 10px"></label>
+        <label>转账备注（可选）<input id="manual-payer-note" type="text" maxlength="500" style="width:100%;margin:6px 0 10px"></label>
+        <button class="btn btn-primary" id="btn-submit-manual-proof" type="button">我已付款，提交核对</button>
+      </div>
       <div id="payment-status" role="status">等待创建订单</div>
       <div id="payment-countdown" role="timer"></div>
       <button class="btn btn-primary" id="btn-simulate-pay" type="button" hidden>模拟支付（仅内测）</button>
@@ -93,7 +101,7 @@ async function loadMembershipCenter(){
 function membershipError(e){return e.message==='unauthorized'?'请先登录':(e.message||'加载失败');}
 function orderActions(order){
   let actions='';
-  if(order.status==='pending') actions+='<button class="btn btn-ghost" data-order-action="resume" data-order-id="'+escH(order.id)+'">继续支付</button>';
+  if(order.status==='pending') actions+='<button class="btn btn-ghost" data-order-action="resume" data-order-id="'+escH(order.id)+'">'+(order.channel==='manual'&&order.review_submitted_at?'查看核对进度':'继续支付')+'</button>';
   if(order.status==='fulfilled') actions+='<button class="btn btn-ghost" data-order-action="refund" data-order-id="'+escH(order.id)+'" data-channel="'+escH(order.channel)+'">申请退款</button>';
   if(order.can_restore_single) actions+='<button class="btn btn-primary" data-order-action="restore" data-order-id="'+escH(order.id)+'">恢复回测权益</button>';
   return actions;
@@ -108,7 +116,7 @@ async function loadMembershipOrders(){
     if(!items.length){box.innerHTML='<div class="chart-empty">暂无订单记录</div>';return;}
     const labels={pending:'待支付',paid:'已支付',fulfilled:'已生效',refunded:'已退款',expired:'已过期',closed:'已关闭'};
     box.innerHTML='<table class="tbl"><thead><tr><th>订单</th><th>档位</th><th>金额</th><th>状态</th><th>创建时间</th><th>操作</th></tr></thead><tbody>'
-      +items.map(o=>'<tr><td>'+escH(o.id)+'</td><td>'+escH(o.sku)+'</td><td>'+(Number(o.price_cents)/100).toFixed(2)+' 元</td><td>'+escH(labels[o.status]||o.status)+'</td><td>'+escH(String(o.created_at).replace('T',' ').slice(0,19))+'</td><td>'+orderActions(o)+'</td></tr>').join('')+'</tbody></table>';
+      +items.map(o=>'<tr><td>'+escH(o.id)+'</td><td>'+escH(o.sku)+'</td><td>'+(Number(o.price_cents)/100).toFixed(2)+' 元</td><td>'+escH(o.status==='pending'?(o.review_submitted_at?'待核对到账':(o.channel==='manual'?'待扫码支付':'待支付')):(labels[o.status]||o.status))+'</td><td>'+escH(String(o.created_at).replace('T',' ').slice(0,19))+'</td><td>'+orderActions(o)+'</td></tr>').join('')+'</tbody></table>';
     box.querySelectorAll('[data-order-action]').forEach(button=>button.addEventListener('click',()=>{
       if(button.dataset.orderAction==='resume') resumePendingOrder(button.dataset.orderId);
       else runOrderAction(button);
@@ -121,7 +129,7 @@ const acceptTerms=document.getElementById('accept-terms');
 let selectedProduct=null,activeOrder=null,paymentTimer=null;
 function setPaymentStatus(value){membershipText('payment-status',value);}
 function completePaymentOrder(){
-  stopPaymentPolling();setPaymentStatus('支付成功，权益已生效');
+  stopPaymentPolling();document.getElementById('manual-pay-box').hidden=true;setPaymentStatus('支付成功，权益已生效');
   document.getElementById('btn-start-backtest').hidden=false;
   document.getElementById('btn-close-order').hidden=true;
   document.getElementById('btn-simulate-pay').hidden=true;
@@ -141,6 +149,7 @@ async function pollPaymentOrder(){
     const d=await r.json();
     if(!r.ok||!d.ok) throw new Error(d.error||'支付状态查询失败');
     activeOrder={...activeOrder,...d.order};
+    if(activeOrder.channel==='manual') setupManualPayBox(activeOrder,d.manual_pay||activeOrder.manual_pay,false);
     const expires=Date.parse(activeOrder.expires_at||'');
     const seconds=Number.isFinite(expires)?Math.max(0,Math.floor((expires-Date.now())/1000)):0;
     membershipText('payment-countdown','支付剩余 '+Math.floor(seconds/60)+' 分 '+String(seconds%60).padStart(2,'0')+' 秒');
@@ -149,6 +158,7 @@ async function pollPaymentOrder(){
       setPaymentStatus('订单已'+({expired:'过期',closed:'关闭',refunded:'退款'}[activeOrder.status]||'更新'));
       document.getElementById('btn-close-order').hidden=true;return;
     }
+    if(activeOrder.channel==='manual'&&activeOrder.review_submitted_at) setPaymentStatus('已提交付款信息，等待管理员核对到账（可关闭窗口，核对通过后自动生效）');
     paymentTimer=setTimeout(pollPaymentOrder,3000);
   } catch(e){setPaymentStatus(e.message||'状态查询失败');paymentTimer=setTimeout(pollPaymentOrder,5000);}
 }
@@ -167,8 +177,9 @@ async function createPaymentOrder(){
     const qr=document.getElementById('payment-qr');
     qr.hidden=!d.qr_code_data_uri;
     if(d.qr_code_data_uri) qr.src=d.qr_code_data_uri;
+    setupManualPayBox(d.order,d.manual_pay,true);
     document.getElementById('btn-simulate-pay').hidden=d.channel!=='simulator';
-    setPaymentStatus(d.channel==='native'?'请使用微信扫码支付':'内测模拟订单已创建');
+    setPaymentStatus(d.channel==='native'?'请使用微信扫码支付':(d.channel==='manual'?'请扫码转账后提交付款信息核对':'内测模拟订单已创建'));
     loadMembershipOrders();pollPaymentOrder();
   } catch(e){setPaymentStatus(e.message||'订单创建失败');activeOrder=null;updatePurchaseButtons();}
 }
@@ -183,6 +194,7 @@ document.querySelectorAll('.purchase-button').forEach(button=>button.addEventLis
     membershipText('payment-amount',(Number(selectedProduct.price_cents)/100).toFixed(2)+' 元');
     document.getElementById('payment-pending').hidden=false;
     document.getElementById('payment-qr').hidden=true;
+    document.getElementById('manual-pay-box').hidden=true;
     document.getElementById('btn-start-backtest').hidden=true;
     document.getElementById('btn-close-order').hidden=true;
     document.getElementById('btn-simulate-pay').hidden=true;
@@ -230,7 +242,8 @@ async function resumePendingOrder(orderId){
     document.getElementById('btn-simulate-pay').hidden=activeOrder.channel!=='simulator';
     const qr=document.getElementById('payment-qr');qr.hidden=!d.qr_code_data_uri;
     if(d.qr_code_data_uri) qr.src=d.qr_code_data_uri;
-    setPaymentStatus(activeOrder.channel==='native'?'请使用微信扫码支付':'可继续内测模拟支付');
+    setupManualPayBox(activeOrder,d.manual_pay,true);
+    setPaymentStatus(activeOrder.channel==='native'?'请使用微信扫码支付':(activeOrder.channel==='manual'?'请扫码转账并提交付款信息核对':'可继续内测模拟支付'));
     purchaseDialog.showModal();pollPaymentOrder();
   } catch(e){membershipText('purchase-availability',membershipError(e));}
 }
@@ -251,6 +264,46 @@ async function runOrderAction(button){
     loadMembershipCenter();loadMembershipOrders();
   } catch(e){membershipText('purchase-availability',membershipError(e));button.disabled=false;}
 }
+function setupManualPayBox(order,manualPay,prefill){
+  const box=document.getElementById('manual-pay-box');
+  if(!box) return;
+  const isManual=!!(order&&order.channel==='manual');
+  box.hidden=!isManual;
+  const qr=document.getElementById('payment-qr');
+  if(isManual&&qr) qr.hidden=true;
+  if(!isManual) return;
+  const img=document.getElementById('manual-pay-qr-img');
+  const url=manualPay&&manualPay.qr_url;
+  img.hidden=!url;if(url) img.src=url;
+  membershipText('manual-pay-hint','应付 '+(Number(order.price_cents)/100).toFixed(2)+' 元 · 订单尾号 '+(manualPay?manualPay.reference_hint:'')+'（建议转账备注填写）');
+  if(prefill){
+    document.getElementById('manual-payer-ref').value=order.payer_ref||(manualPay&&manualPay.payer_ref)||'';
+    document.getElementById('manual-payer-note').value=order.payer_note||(manualPay&&manualPay.payer_note)||'';
+  }
+  const submitted=order.review_submitted_at||(manualPay&&manualPay.review_submitted);
+  document.getElementById('btn-submit-manual-proof').textContent=submitted?'更新付款信息':'我已付款，提交核对';
+}
+async function submitManualProof(){
+  if(!activeOrder) return;
+  const ref=document.getElementById('manual-payer-ref').value.trim();
+  const note=document.getElementById('manual-payer-note').value.trim();
+  const btn=document.getElementById('btn-submit-manual-proof');
+  if(ref.length<4){setPaymentStatus('请填写至少4个字符的转账单号或参考号');return;}
+  btn.disabled=true;
+  try{
+    const r=await apiFetch('/api/saas/membership/orders/'+encodeURIComponent(activeOrder.id)+'/manual-proof',{json:{payer_ref:ref,payer_note:note},redirectOn401:false});
+    const d=await r.json();
+    if(!r.ok||!d.ok) throw new Error(d.error||'提交失败');
+    activeOrder={...activeOrder,...d.order};
+    setupManualPayBox(activeOrder,d.manual_pay,false);
+    setPaymentStatus('已提交付款信息，正在等待管理员核对到账（可关闭本窗口）');
+    loadMembershipOrders();
+  }catch(e){setPaymentStatus(e.message||'提交失败');}
+  finally{btn.disabled=false;}
+}
+document.getElementById('btn-submit-manual-proof').addEventListener('click',submitManualProof);
+document.getElementById('manual-payer-ref').addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();submitManualProof();}});
+
 async function loadPurchaseAvailability(){
   try {
     const r=await apiFetch('/api/saas/membership/products',{redirectOn401:false});

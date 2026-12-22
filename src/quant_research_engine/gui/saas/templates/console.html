@@ -75,6 +75,11 @@
           <button class="btn" type="submit">确认收款并发放权益</button>
         </form>
         <div id="manual-payment-result" role="status"></div>
+        <div style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px">
+          <h3 style="margin-bottom:8px">待核对个人收款队列 <button type="button" class="tip-trigger" data-tip="用户在价格页自助下单的个人收款订单（已提交付款信息的排在最前）。核对实际到账后填写实付金额（分，须与订单价一致）与唯一收款参考号确认发放权益；同一参考号只能入账一单。核对不到账点驳回关闭，用户可重新下单。" aria-label="待核对个人收款说明">?</button></h3>
+          <div id="manual-review-config" style="margin-bottom:8px;color:var(--ink)"></div>
+          <div style="overflow:auto"><table class="tbl" style="min-width:1020px"><thead><tr><th>订单 / 用户</th><th>商品</th><th class="num">应付</th><th>用户提交的付款信息</th><th>提交时间</th><th>实付金额（分）与收款参考号</th><th>操作</th></tr></thead><tbody id="manual-review-body"></tbody></table></div>
+        </div>
         <table class="tbl"><thead><tr><th>订单</th><th>用户</th><th>商品</th><th>渠道</th><th>状态</th><th>权益</th><th>收款参考号</th><th>操作</th></tr></thead><tbody id="manual-orders"></tbody></table>
       </div>
       <div class="card">
@@ -635,6 +640,31 @@
     }).catch(function(){});
   });
 
+  function loadManualReviewQueue(){
+    apiFetch('/api/saas/console/payments/manual-review').then(function(r){ return r.json(); }).then(function(d){
+      if (!d.ok) return;
+      var cfg = d.config || {};
+      document.getElementById('manual-review-config').textContent =
+        '支付总开关：' + (cfg.payment_enabled ? '开' : '关') + ' · 人工收款开关：' + (cfg.manual_enabled ? '开' : '关') +
+        ' · 收款码图片：' + (cfg.manual_qr_configured ? '已配置' : '未配置') + ' · 内测范围：' +
+        (cfg.scope === 'all' ? '全部登录用户' : ('白名单 ' + (cfg.allowed_users || 0) + ' 人'));
+      var rows = d.orders || [];
+      var html = rows.length ? rows.map(function(o){
+        var info = o.review_submitted_at
+          ? '<div>单号：' + esc(o.payer_ref || '—') + '</div><div>' + esc(o.payer_note || '') + '</div>'
+          : '<span>用户尚未提交付款信息</span>';
+        return '<tr data-mrid="' + esc(o.id) + '"><td><code>' + esc(o.id) + '</code><br>用户 #' + esc(o.user_id) + '（' + esc(o.user_phone || '—') + '）</td>' +
+          '<td>' + esc(o.sku) + '</td><td class="num">' + (Number(o.price_cents) / 100).toFixed(2) + '元</td>' +
+          '<td>' + info + '</td><td>' + esc(o.review_submitted_at ? fmt(o.review_submitted_at) : '—') + '</td>' +
+          '<td style="white-space:nowrap"><input type="number" class="mr-amt" value="' + Number(o.price_cents) + '" style="width:92px;margin-right:6px"> ' +
+          '<input type="text" class="mr-ref" maxlength="128" placeholder="收款参考号" style="width:165px"></td>' +
+          '<td style="white-space:nowrap"><button class="btn-sm btn-primary mr-confirm" type="button">确认发权益</button> ' +
+          '<button class="btn-sm mr-reject" type="button">驳回</button></td></tr>';
+      }).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--ink)">当前没有待核对的人工收款订单</td></tr>';
+      document.getElementById('manual-review-body').innerHTML = html;
+    }).catch(function(e){ document.getElementById('manual-review-config').textContent = '待核对队列加载失败：' + e.message; });
+  }
+
   function loadManualOrders(){
     apiFetch('/api/saas/console/payments/orders').then(function(r){ return r.json(); }).then(function(d){
       if (!d.ok) return;
@@ -659,8 +689,31 @@
       note:document.getElementById('manual-note').value};
     apiFetch('/api/saas/console/payments/manual', {json:body}).then(function(r){ return r.json(); }).then(function(d){
       document.getElementById('manual-payment-result').textContent = d.ok ? '权益已发放：' + d.order.id : (d.error || '履约失败');
-      if (d.ok) loadManualOrders();
+      if (d.ok) { loadManualOrders(); loadManualReviewQueue(); }
     });
+  });
+  document.getElementById('manual-review-body').addEventListener('click', function(ev){
+    var tr = ev.target && ev.target.closest ? ev.target.closest('tr[data-mrid]') : null;
+    if (!tr) return;
+    var oid = tr.getAttribute('data-mrid');
+    if (ev.target.classList.contains('mr-confirm')) {
+      var amt = Number(tr.querySelector('.mr-amt').value), ref = tr.querySelector('.mr-ref').value.trim();
+      if (!ref) { alert('请填写收款参考号'); return; }
+      ev.target.disabled = true;
+      apiFetch('/api/saas/console/payments/orders/' + encodeURIComponent(oid) + '/manual-confirm', {json:{paid_amount_cents:amt, external_ref:ref}})
+        .then(function(r){ return r.json(); }).then(function(d){
+          if (!d.ok) alert(d.error || '确认失败');
+          loadManualReviewQueue(); loadManualOrders();
+        }).catch(function(e){ alert('确认请求失败：' + e.message); loadManualReviewQueue(); });
+    } else if (ev.target.classList.contains('mr-reject')) {
+      var why = prompt('驳回原因（记入订单备注）：', '核对未查到对应到账');
+      if (why === null) return;
+      apiFetch('/api/saas/console/payments/orders/' + encodeURIComponent(oid) + '/manual-reject', {json:{note:why}})
+        .then(function(r){ return r.json(); }).then(function(d){
+          if (!d.ok) alert(d.error || '驳回失败');
+          loadManualReviewQueue(); loadManualOrders();
+        });
+    }
   });
   document.getElementById('manual-orders').addEventListener('click', function(ev){
     var id = ev.target.dataset && ev.target.dataset.manualRefund;
@@ -669,6 +722,7 @@
       .then(function(r){ return r.json(); }).then(function(d){ if (!d.ok) alert(d.error || '撤销失败'); loadManualOrders(); });
   });
   loadManualOrders();
+  loadManualReviewQueue();
 
   // --- E2 用户 ---
   function loadUsers(){

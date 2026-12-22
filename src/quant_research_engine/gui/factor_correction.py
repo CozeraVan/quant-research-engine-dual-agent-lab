@@ -324,6 +324,24 @@ def correct_factor_fields(
                     record["notice"] = registry["notice"]
                 corrections.append(record)
                 continue
+            # 注册表唯一命中但落在另一张标准因子表（如把 macds 写进非空的 trend_close）：
+            # 仅在唯一候选且目标表实际含该列时跨表改写，歧义或缺列保持 unresolved。
+            if registry["column"] is None and len(registry.get("candidates") or []) == 1:
+                canon = str(registry["candidates"][0])
+                c_parts = canon.split(".")
+                if len(c_parts) == 3 and c_parts[0] == "factors":
+                    target_table = f"factors.{c_parts[1]}"
+                    target_col = c_parts[2]
+                    if target_table != table and target_col in column_lookup(target_table):
+                        factor_fields[alias] = canon
+                        xrec: dict[str, str] = {
+                            "alias": str(alias), "table": target_table, "from": column,
+                            "to": target_col, "via": "registry_cross_table",
+                        }
+                        if registry.get("notice"):
+                            xrec["notice"] = registry["notice"]
+                        corrections.append(xrec)
+                        continue
             # 2) 旧别名字典子串替换（兼容兜底）
             fix = auto_fix_column(column, same_table)
             if fix is not None:

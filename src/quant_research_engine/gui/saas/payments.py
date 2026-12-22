@@ -41,6 +41,25 @@ def _allowed_user_ids(app) -> set[int] | None:
     return result
 
 
+def _manual_qr_url(app) -> str:
+    from .app import _cfg
+    url = str(_cfg(app, "QRE_MANUAL_PAYMENT_QR_URL", "") or "").strip()
+    low = url.lower()
+    if low.startswith(("javascript:", "vbscript:", "data:text/html")):
+        return ""
+    return url
+
+
+def _manual_pay_view(order, qr_url: str) -> dict[str, Any]:
+    return {
+        "qr_url": qr_url or None,
+        "reference_hint": str(order["id"])[-8:],
+        "review_submitted": order.get("review_submitted_at") is not None if hasattr(order, "get") else False,
+        "payer_ref": order["payer_ref"] if "payer_ref" in order else None,
+        "payer_note": order["payer_note"] if "payer_note" in order else None,
+    }
+
+
 def payment_access(app, uid: int | None) -> dict[str, Any]:
     """支付唯一灰度口径；默认关闭，显式 * 才代表全部登录用户。"""
     from .app import _cfg
@@ -53,6 +72,8 @@ def payment_access(app, uid: int | None) -> dict[str, Any]:
         "allowed": allowed,
         "can_purchase": enabled and allowed,
         "native_configured": NativeConfig.from_env() is not None,
+        "manual_enabled": str(_cfg(app, "QRE_MANUAL_PAYMENT_ENABLED", "0") or "0") == "1",
+        "manual_qr_configured": bool(_manual_qr_url(app)),
         "scope": "all" if allowed_ids is None else "allowlist",
         "allowed_users": len(allowed_ids or set()),
     }
@@ -161,6 +182,7 @@ def expire_due_orders(engine) -> int:
     with engine.begin() as conn:
         rows = conn.execute(text(
             "SELECT id FROM membership_orders WHERE status='pending' "
+            "AND NOT (channel='manual' AND review_submitted_at IS NOT NULL) "
             "AND COALESCE(expires_at,created_at + make_interval(mins=>:ttl))<=now() FOR UPDATE"
         ), {"ttl": ORDER_TTL_MINUTES}).all()
         if not rows:
@@ -321,7 +343,8 @@ def register_payment_routes(app) -> None:
         products = [{"sku": sku, **value,
                      "can_purchase": access["can_purchase"] and value.get("available", True)}
                     for sku, value in PRODUCTS.items()]
-        public_access = {key: access[key] for key in ("enabled", "can_purchase", "native_configured")}
+        public_access = {key: access[key] for key in (
+            "enabled", "can_purchase", "native_configured", "manual_enabled", "manual_qr_configured")}
         return jsonify({"ok": True, "products": products, "payment": public_access})
 
     @app.post("/api/saas/membership/orders")
@@ -349,13 +372,37 @@ def register_payment_routes(app) -> None:
             return jsonify({"ok": False, "error": "请先阅读并同意服务协议与退款规则",
                             "code": "terms_required", "terms_version": terms_version}), 400
         ensure_payment_tables(engine)
+        expire_due_orders(engine)
         order_id = "qre_" + secrets.token_urlsafe(18)
         from .wechat_native import NativeClient, NativeConfig
         native_config = NativeConfig.from_env()
-        if native_config is None and not app.config.get("SAAS_PAYMENT_SIMULATOR"):
+        manual_enabled = str(_cfg(app, "QRE_MANUAL_PAYMENT_ENABLED", "0") or "0") == "1"
+        manual_qr = _manual_qr_url(app)
+        want_manual = str(payload.get("channel") or "") == "manual" or (
+            native_config is None and manual_enabled)
+        if want_manual and not manual_enabled:
+            return jsonify({"ok": False, "error": "人工收款渠道尚未开放",
+                            "code": "manual_payment_disabled"}), 503
+        if want_manual and not manual_qr:
+            return jsonify({"ok": False, "error": "人工收款码尚未配置，请稍后或联系管理员",
+                            "code": "manual_qr_unconfigured"}), 503
+        if native_config is None and not want_manual and not app.config.get("SAAS_PAYMENT_SIMULATOR"):
             return jsonify({"ok": False, "error": "支付渠道未配置，请使用人工收款履约",
                             "code": "payment_channel_unavailable"}), 503
-        channel = "native" if native_config is not None else "simulator"
+        channel = "manual" if want_manual else ("native" if native_config is not None else "simulator")
+        if channel == "manual":
+            with engine.connect() as conn:
+                pending_row = conn.execute(text(
+                    "SELECT * FROM membership_orders WHERE user_id=:uid AND sku=:sku "
+                    "AND channel='manual' AND status='pending' "
+                    "AND COALESCE(expires_at, created_at + interval '30 minutes') > now() "
+                    "ORDER BY created_at DESC LIMIT 1"
+                ), {"uid": uid, "sku": sku}).mappings().first()
+            if pending_row is not None:
+                return jsonify({"ok": True, "order": dict(pending_row), "channel": "manual",
+                                "manual_pay": _manual_pay_view(pending_row, manual_qr),
+                                "code_url": None, "qr_code_data_uri": None, "deduped": True})
+        created_row = None
         with engine.begin() as conn:
             conn.execute(text(
                 "INSERT INTO membership_orders (id,user_id,sku,price_cents,days,status,channel,expires_at,"
@@ -365,6 +412,14 @@ def register_payment_routes(app) -> None:
                 {"id": order_id, "uid": uid, "sku": sku, "channel": channel,
                  "price": product["price_cents"], "days": product["days"], "ttl": ORDER_TTL_MINUTES,
                  "terms": terms_version or None, "accepted": bool(terms_version)})
+        if channel == "manual":
+            with engine.connect() as conn:
+                created_row = conn.execute(text(
+                    "SELECT * FROM membership_orders WHERE id=:id"
+                ), {"id": order_id}).mappings().one()
+            return jsonify({"ok": True, "order": dict(created_row), "channel": "manual",
+                            "manual_pay": _manual_pay_view(created_row, manual_qr),
+                            "code_url": None, "qr_code_data_uri": None}), 201
         code_url = None
         if native_config is not None:
             try:
@@ -434,7 +489,9 @@ def register_payment_routes(app) -> None:
         qr = None
         if order["status"] == "pending" and order.get("payment_code_url"):
             qr = make_qr_code_data_uri(order["payment_code_url"])
-        return jsonify({"ok": True, "order": dict(order), "qr_code_data_uri": qr})
+        manual_pay = (_manual_pay_view(order, _manual_qr_url(app))
+                      if order["channel"] == "manual" else None)
+        return jsonify({"ok": True, "order": dict(order), "qr_code_data_uri": qr, "manual_pay": manual_pay})
 
     @app.post("/api/saas/membership/orders/<order_id>/simulate-pay")
     def simulate_pay(order_id: str):
@@ -577,6 +634,149 @@ def register_payment_routes(app) -> None:
                 "ORDER BY o.created_at DESC LIMIT 100"
             )).mappings().all()
         return jsonify({"ok": True, "orders": [dict(row) for row in rows]})
+
+    @app.post("/api/saas/membership/orders/<order_id>/manual-proof")
+    def submit_manual_proof(order_id: str):
+        from .app import _current_user_id
+        engine = _engine()
+        uid = _current_user_id(app, engine)
+        if uid is None:
+            return jsonify({"ok": False, "error": "未登录"}), 401
+        payload = request.get_json(silent=True) or {}
+        payer_ref = str(payload.get("payer_ref") or "").strip()
+        payer_note = str(payload.get("payer_note") or "").strip()[:500]
+        if len(payer_ref) < 4 or len(payer_ref) > 128:
+            return jsonify({"ok": False, "error": "转账单号或参考号需为 4～128 个字符"}), 400
+        ensure_payment_tables(engine)
+        expire_due_orders(engine)
+        with engine.begin() as conn:
+            order = conn.execute(text(
+                "SELECT * FROM membership_orders WHERE id=:id AND user_id=:uid FOR UPDATE"
+            ), {"id": order_id, "uid": uid}).mappings().first()
+            if order is None:
+                return jsonify({"ok": False, "error": "订单不存在"}), 404
+            if order["channel"] != "manual" or order["status"] != "pending":
+                return jsonify({"ok": False, "error": "仅待支付的人工收款订单可提交付款信息"}), 409
+            conn.execute(text(
+                "UPDATE membership_orders SET payer_ref=:ref, payer_note=:note, "
+                "review_submitted_at=now(), "
+                "expires_at=GREATEST(COALESCE(expires_at, now()), now() + interval '72 hours') "
+                "WHERE id=:id AND status='pending'"
+            ), {"ref": payer_ref, "note": payer_note, "id": order_id})
+            conn.execute(text(
+                "INSERT INTO payment_events (order_id,event_type) VALUES (:id,'manual_proof_submitted') "
+                "ON CONFLICT DO NOTHING"
+            ), {"id": order_id})
+            fresh = load_order(conn, order_id, uid)
+        return jsonify({"ok": True, "order": dict(fresh), "manual_pay": _manual_pay_view(fresh, _manual_qr_url(app))})
+
+    @app.get("/api/saas/console/payments/manual-review")
+    def console_manual_review_queue():
+        from .app import _require_admin
+        engine = _engine()
+        _, denied = _require_admin(app, engine)
+        if denied is not None:
+            return denied
+        ensure_payment_tables(engine)
+        expire_due_orders(engine)
+        access = payment_access(app, None)
+        with engine.connect() as conn:
+            rows = conn.execute(text(
+                "SELECT o.*, u.phone AS user_phone FROM membership_orders o "
+                "JOIN users u ON u.id=o.user_id "
+                "WHERE o.channel='manual' AND o.status='pending' "
+                "ORDER BY (o.review_submitted_at IS NULL) ASC, o.review_submitted_at ASC NULLS LAST, "
+                "o.created_at DESC LIMIT 100"
+            )).mappings().all()
+        cfg_view = {
+            "payment_enabled": access["enabled"], "manual_enabled": access["manual_enabled"],
+            "manual_qr_configured": access["manual_qr_configured"], "scope": access["scope"],
+            "allowed_users": access["allowed_users"],
+        }
+        return jsonify({"ok": True, "orders": [dict(r) for r in rows], "config": cfg_view})
+
+    @app.post("/api/saas/console/payments/orders/<order_id>/manual-confirm")
+    def console_manual_confirm(order_id: str):
+        from sqlalchemy.exc import IntegrityError
+        from .app import _require_admin
+        engine = _engine()
+        admin_id, denied = _require_admin(app, engine)
+        if denied is not None:
+            return denied
+        payload = request.get_json(silent=True) or {}
+        try:
+            paid_amount = int(payload.get("paid_amount_cents"))
+        except (TypeError, ValueError):
+            return jsonify({"ok": False, "error": "实付金额须为整数（单位：分）"}), 400
+        external_ref = str(payload.get("external_ref") or "").strip()
+        note = str(payload.get("note") or "个人收款自助核对确认").strip()[:1000]
+        if not external_ref or len(external_ref) > 128:
+            return jsonify({"ok": False, "error": "收款参考号须为 1～128 个字符"}), 400
+        ensure_payment_tables(engine)
+        try:
+            with engine.begin() as conn:
+                order = conn.execute(text(
+                    "SELECT * FROM membership_orders WHERE id=:id FOR UPDATE"
+                ), {"id": order_id}).mappings().first()
+                if order is None or order["channel"] != "manual":
+                    return jsonify({"ok": False, "error": "人工收款订单不存在"}), 404
+                if order["status"] in ("paid", "fulfilled"):
+                    return jsonify({"ok": True, "order": dict(order), "deduped": True})
+                if order["status"] != "pending":
+                    return jsonify({"ok": False, "error": "仅待支付状态的人工订单可确认到账"}), 409
+                if paid_amount != order["price_cents"]:
+                    return jsonify({"ok": False, "error": "实付金额必须与订单价格一致"}), 400
+                dup_ref = conn.execute(text(
+                    "SELECT id FROM membership_orders WHERE channel='manual' "
+                    "AND external_ref=:ref AND id<>:id LIMIT 1"
+                ), {"ref": external_ref, "id": order_id}).first()
+                if dup_ref is not None:
+                    return jsonify({"ok": False, "error": "该收款参考号已关联其他订单，不能重复入账"}), 409
+                conn.execute(text(
+                    "UPDATE membership_orders SET status='paid', paid_at=now(), confirmed_by=:admin, "
+                    "external_ref=:ref, paid_amount_cents=:paid, note=:note WHERE id=:id AND status='pending'"
+                ), {"admin": admin_id, "ref": external_ref, "paid": paid_amount, "note": note, "id": order_id})
+                conn.execute(text(
+                    "INSERT INTO payment_events (order_id,event_type,channel_event_id) "
+                    "VALUES (:id,'manual_confirmed',:ref) ON CONFLICT DO NOTHING"
+                ), {"id": order_id, "ref": external_ref})
+                fulfilled = fulfill_order(engine, order_id, connection=conn)
+        except ValueError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 409
+        except IntegrityError:
+            return jsonify({"ok": False, "error": "收款参考号已被占用，请核对后重试"}), 409
+        return jsonify({"ok": True, "order": fulfilled})
+
+    @app.post("/api/saas/console/payments/orders/<order_id>/manual-reject")
+    def console_manual_reject(order_id: str):
+        from .app import _require_admin
+        engine = _engine()
+        admin_id, denied = _require_admin(app, engine)
+        if denied is not None:
+            return denied
+        reason = str((request.get_json(silent=True) or {}).get("note") or "管理员核对未通过").strip()[:500]
+        ensure_payment_tables(engine)
+        with engine.begin() as conn:
+            order = conn.execute(text(
+                "SELECT * FROM membership_orders WHERE id=:id FOR UPDATE"
+            ), {"id": order_id}).mappings().first()
+            if order is None or order["channel"] != "manual":
+                return jsonify({"ok": False, "error": "人工收款订单不存在"}), 404
+            if order["status"] == "closed":
+                return jsonify({"ok": True, "order": dict(order), "deduped": True})
+            if order["status"] != "pending":
+                return jsonify({"ok": False, "error": "仅待支付状态的人工订单可驳回关闭"}), 409
+            conn.execute(text(
+                "UPDATE membership_orders SET status='closed', closed_at=now(), "
+                "note=LEFT(COALESCE(note,'') || :suffix, 1000) WHERE id=:id AND status='pending'"
+            ), {"suffix": "\n[驳回] " + reason, "id": order_id})
+            conn.execute(text(
+                "INSERT INTO payment_events (order_id,event_type) VALUES (:id,'manual_rejected') "
+                "ON CONFLICT DO NOTHING"
+            ), {"id": order_id})
+            fresh = conn.execute(text("SELECT * FROM membership_orders WHERE id=:id"),
+                                 {"id": order_id}).mappings().one()
+        return jsonify({"ok": True, "order": dict(fresh)})
 
     @app.post("/api/saas/console/payments/manual")
     def console_manual_payment():

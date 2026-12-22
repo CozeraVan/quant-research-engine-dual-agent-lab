@@ -1,5 +1,9 @@
 # Agent State
 
+## 2026-12-22 当前焦点：个人收款闭环与NL跨表（待验收未commit）
+
+- 用户「批准都做」的个人收款自助manual闭环与NL唯一跨表纠错已完成并部署ECS（生产 `QRE_PAYMENT_ENABLED`/`QRE_MANUAL_PAYMENT_ENABLED` 均保持关闭，未真实收款）。代码**已获用户授权commit/push**。后续开通人工收款的配置键与收款码上传路径详见 `04_TASK_HANDOFF.md` 最新节（收款码静态目录映射：`src/quant_research_engine/gui/static/<名>` → `/static/<名>`）。
+
 ## 2026-12-22 当前焦点：A1/A2 已部署并获用户授权提交
 
 - A1提交前RC预估卡与A2（超槽自动暂停+pause_reason+策略库跟踪状态）已按用户指令完成并部署公网，全量4162 passed/38 skipped/0 failed（695.02s）。价格、配额、支付开关未变，模拟RC不扣费。代码**已获用户授权commit/push**，回滚备份`/tmp/qre-deploy-20261222T120159Z.bak`。
