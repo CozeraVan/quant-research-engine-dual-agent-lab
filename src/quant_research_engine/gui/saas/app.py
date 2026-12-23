@@ -526,6 +526,15 @@ def _ensure_tier_policies(engine: Engine) -> None:
             for tier, d in _TIER_POLICY_DEFAULTS.items():
                 conn.execute(text("UPDATE tier_policies SET max_nav_trackings=:v WHERE tier=:t"),
                              {"v": int(d.get("max_nav_trackings", 0)), "t": tier})
+        cmp_existed = conn.execute(text(
+            "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' "
+            "AND table_name='tier_policies' AND column_name='max_compare_jobs')"
+        )).scalar()
+        if not cmp_existed:
+            conn.execute(text("ALTER TABLE tier_policies ADD COLUMN IF NOT EXISTS max_compare_jobs INT NOT NULL DEFAULT 0"))
+            for tier, d in _TIER_POLICY_DEFAULTS.items():
+                conn.execute(text("UPDATE tier_policies SET max_compare_jobs=:v WHERE tier=:t"),
+                             {"v": int(d.get("max_compare_jobs", 2)), "t": tier})
         for tier, d in _TIER_POLICY_DEFAULTS.items():
             conn.execute(
                 text(
@@ -554,7 +563,7 @@ def _get_policy(app: Flask, engine: Engine, tier: str) -> dict[str, int]:
         with engine.connect() as conn:
             row = conn.execute(
                 text("SELECT daily_full_limit, max_codes, max_days, max_factor_fields, max_factor_tables, "
-                     "scan_enabled, max_watches, max_nav_trackings FROM tier_policies WHERE tier = :t"),
+                     "scan_enabled, max_watches, max_nav_trackings, max_compare_jobs FROM tier_policies WHERE tier = :t"),
                 {"t": tier},
             ).mappings().first()
         policy = membership.normalize_policy(row, tier)
@@ -6566,7 +6575,7 @@ def create_saas_app() -> Flask:
         with engine.connect() as conn:
             rows = conn.execute(
                 text("SELECT tier, daily_full_limit, max_codes, max_days, "
-                     "max_factor_fields, max_factor_tables, max_nav_trackings, updated_at "
+                     "max_factor_fields, max_factor_tables, max_nav_trackings, max_compare_jobs, updated_at "
                      "FROM tier_policies ORDER BY tier")
             ).mappings().all()
         return jsonify({"ok": True, "policies": _jsonable([dict(r) for r in rows])})
@@ -6592,6 +6601,8 @@ def create_saas_app() -> Flask:
                 fields[k] = v
         if not fields:
             return jsonify({"ok": False, "error": "没有需要更新的字段"}), 400
+        if "max_compare_jobs" in fields and not (0 <= fields["max_compare_jobs"] <= 8):
+            return jsonify({"ok": False, "error": "max_compare_jobs 须在 0~8 之间（0=角色默认）"}), 400
         default = _TIER_POLICY_DEFAULTS.get(tier, _TIER_POLICY_DEFAULTS["member"])
         _ensure_tier_policies(engine)
         with engine.begin() as conn:
@@ -6905,6 +6916,15 @@ def create_saas_app() -> Flask:
     from quant_research_engine.gui.saas.subscriptions import register_subscription_routes
 
     register_subscription_routes(app)
+
+    # 回测横向对比与市场看板（外部 register 模块复用结果归属闭包）
+    app.extensions["require_completed_result"] = _require_completed_result
+    from quant_research_engine.gui.saas import compare as compare_mod
+
+    compare_mod.register_compare_routes(app)
+    from quant_research_engine.gui.saas import market_boards as market_boards_mod
+
+    market_boards_mod.register_market_board_routes(app)
 
     return app
 

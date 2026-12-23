@@ -1,3 +1,10 @@
+### 2026-12-23: 8080 能力公网化走“功能移植 + 本机快照单向推送”，绝不暴露 8080 本体（QRE-BOARDS-COMPARE-SYNC）
+
+- Decision: 8080 管理台留在本地不对外的既有边界不变。公网回测对比 Compare 直接在 ECS 读取自身 `results` 闭环；大盘风险风向标与聚类动量因数据在本机行情库，采用本机日更完成后 `scripts/push_market_boards.py` 推送压缩 JSON 到 ECS `market_board_snapshots`（`X-Worker-Token` 鉴权、`source_date` 单调不回滚、同日期可重推修正），公网 `/saas/market-boards` 与 `/api/saas/market-boards/<board>` 只读快照。
+- Decision: 市场看板公开只读（服务 SEO 与拉新），回测对比按 `tier_policies.max_compare_jobs` 分层（游客/内测默认 2、付费默认 4、admin 固定 8、0=角色默认，9090 同源展示与编辑，R-ADMIN-001）。
+- Decision: 收益对比口径显式二分——表格只用各任务完整区间指标（与结果页 `chart.metrics` 同源），曲线按共同重叠交易日交集起点归零；区间不同或重叠重算值在独立行“曲线区间/曲线口径”单列展示，杜绝收益数字分裂。自定义因子公网直写晋升、四关深度验证、8080 运维写接口均不上公网。
+- Rationale: 本机 barometer 18:30 定时早于 `stock_daily` 入库完成（曾至 19:20），空截面 upsert 产生 12-16/21/23 NULL 行。修复采用“计算前等 stock_daily+daily_basic 行数就绪 + 写入前拦截 n_stocks/median_sigma 为空行 + 读取层回退最近完整交易日”三层防护。
+
 ### 2026-12-22: 硬件未配置前暂缓第二台家庭Worker（QRE-WORKER-B-DEFERRED）
 
 - Decision: 用户明确跳过第二台家庭Worker部署任务，当前先做其他主线；不实施全局heavy/high_turnover配额改造，也不把A/B槽位改成双Worker模式。

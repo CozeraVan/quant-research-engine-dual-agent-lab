@@ -54,15 +54,26 @@ def market_risk_overview(db_url: str | None = None) -> dict[str, Any]:
             return {"ok": False, "error": f"数据库不可用（{exc}）"}
         try:
             with store.market_engine.begin() as conn:
-                latest = conn.execute(
+                latest_overall = conn.execute(
                     text("SELECT max(trade_date) FROM market_risk.daily")
                 ).scalar()
-                if latest is None:
+                if latest_overall is None:
                     return {"ok": True, "empty": True, "note": "market_risk.daily 暂无数据（先跑 barometer_job）"}
+                # 只取截面指标完整的 market 行：历史残留或行情未就绪日的 NULL 行不进入最新卡片与曲线
+                valid_where = (
+                    "n_stocks IS NOT NULL AND indicators->>'median_sigma' IS NOT NULL "
+                    "AND scores->>'total_score' IS NOT NULL"
+                )
+                latest = conn.execute(
+                    text(
+                        f"SELECT max(trade_date) FROM market_risk.daily "
+                        f"WHERE scope = 'market' AND {valid_where}"
+                    )
+                ).scalar() or latest_overall
                 market_rows = conn.execute(
                     text(
                         "SELECT trade_date, n_stocks, indicators, scores, alert "
-                        "FROM market_risk.daily WHERE scope = 'market' "
+                        f"FROM market_risk.daily WHERE scope = 'market' AND {valid_where} "
                         "ORDER BY trade_date DESC LIMIT :n"
                     ),
                     {"n": SERIES_DAYS},
@@ -118,6 +129,8 @@ def market_risk_overview(db_url: str | None = None) -> dict[str, Any]:
             "ok": True,
             "empty": False,
             "latest_date": str(latest),
+            "latest_overall_date": str(latest_overall),
+            "partial_latest_ignored": latest_overall != latest,
             "market": market,
             "series": series,
             "industries": industries,

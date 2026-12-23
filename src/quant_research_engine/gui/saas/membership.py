@@ -11,7 +11,7 @@ TIER_LABELS = {"guest": "游客", "member": "内测会员", "paid": "付费会�
 
 POLICY_KEYS = ("daily_full_limit", "max_codes", "max_days", "max_factor_fields", "max_factor_tables")
 POLICY_BOOL_KEYS = ("scan_enabled",)
-POLICY_INT_KEYS = ("max_watches", "max_nav_trackings")
+POLICY_INT_KEYS = ("max_watches", "max_nav_trackings", "max_compare_jobs")
 
 # 2026-10-04 内测期权限调整（用户拍板，19 号文档原则：注册用户功能全开，
 # 限制只在并发与计算资源/R2 槽位体系）：member/paid 前三项全 0=不限。
@@ -19,22 +19,22 @@ POLICY_INT_KEYS = ("max_watches", "max_nav_trackings")
 TIER_POLICY_DEFAULTS: dict[str, dict[str, object]] = {
     "guest":  {"daily_full_limit": 1, "max_codes": 1, "max_days": 1826,
                "max_factor_fields": 3, "max_factor_tables": 3, "scan_enabled": True, "max_watches": 20,
-               "max_nav_trackings": 0},
+               "max_nav_trackings": 0, "max_compare_jobs": 2},
     "member": {"daily_full_limit": 10, "max_codes": 10, "max_days": 3653,
                "max_factor_fields": 3, "max_factor_tables": 3, "scan_enabled": True, "max_watches": 20,
-               "max_nav_trackings": 1},
+               "max_nav_trackings": 1, "max_compare_jobs": 2},
     "paid":   {"daily_full_limit": 0, "max_codes": 0, "max_days": 0,
                "max_factor_fields": 20, "max_factor_tables": 3, "scan_enabled": True, "max_watches": 20,
-               "max_nav_trackings": 6},
+               "max_nav_trackings": 6, "max_compare_jobs": 4},
     "starter": {"daily_full_limit": 3, "max_codes": 0, "max_days": 0,
                 "max_factor_fields": 5, "max_factor_tables": 3, "scan_enabled": True, "max_watches": 20,
-                "max_nav_trackings": 2},
+                "max_nav_trackings": 2, "max_compare_jobs": 4},
     "advanced": {"daily_full_limit": 10, "max_codes": 0, "max_days": 0,
                  "max_factor_fields": 8, "max_factor_tables": 3, "scan_enabled": True, "max_watches": 20,
-                 "max_nav_trackings": 6},
+                 "max_nav_trackings": 6, "max_compare_jobs": 4},
     "diamond": {"daily_full_limit": 30, "max_codes": 0, "max_days": 0,
                 "max_factor_fields": 20, "max_factor_tables": 3, "scan_enabled": True, "max_watches": 20,
-                "max_nav_trackings": 20},
+                "max_nav_trackings": 20, "max_compare_jobs": 4},
 }
 
 # 周期用量（要求外层 users 表别名 u）：member=自然月，其余=自然日；付费支付周期由后续订单模型接管。
@@ -67,6 +67,9 @@ def normalize_policy(row: object, tier: str | None) -> dict[str, object]:
     for key in POLICY_BOOL_KEYS:
         if hasattr(row, "get") and row.get(key) is not None:
             policy[key] = bool(row.get(key))
+    # 对比任务数上限 0 表示回退角色默认（不表示无限）
+    if int(policy.get("max_compare_jobs") or 0) <= 0:
+        policy["max_compare_jobs"] = default_policy(tier)["max_compare_jobs"]
     return policy
 
 

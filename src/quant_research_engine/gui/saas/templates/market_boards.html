@@ -1,0 +1,379 @@
+{% extends "base.html" %}
+{% block title %}市场看板 · 大盘风险风向标与聚类动量{% endblock %}
+{% block description %}每日收盘数据更新后自动计算的 A 股大盘风险风向标（波动率、相关性、尾部风险突破）与概念板块前瞻动量、加速度和弱势池参考。{% endblock %}
+{% block body %}
+<style>
+.mb-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.mb-tabs{display:flex;gap:8px;margin:0 0 16px;flex-wrap:wrap}
+.mb-tabs button{padding:10px 22px;font-size:16px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;cursor:pointer}
+.mb-tabs button.active{background:var(--lav);border-color:var(--lav);color:#fff;font-weight:700}
+.mb-badges{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:6px 0 12px;color:var(--ink)}
+.mb-pill{display:inline-block;padding:4px 12px;border-radius:6px;background:var(--tint);color:var(--ink);font-weight:600;border:1px solid var(--line)}
+.mb-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px}
+.mb-kpi{border:1px solid var(--line);border-radius:10px;padding:14px;background:var(--panel)}
+.mb-kpi-l{font-weight:600;color:var(--ink);display:flex;align-items:center;gap:6px}
+.mb-kpi-v{font-size:30px;font-weight:700;color:var(--ink);margin-top:8px;font-variant-numeric:tabular-nums}
+.mb-dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.mb-kpi-sub{font-size:15px;color:var(--ink);margin-top:6px}
+.mb-seg{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.mb-seg button{padding:6px 14px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);cursor:pointer}
+.mb-seg button.active{border-color:var(--lav);color:var(--lav);font-weight:700;background:var(--tint)}
+.mb-filter{width:220px;max-width:100%;padding:6px 12px;border:1px solid var(--line);border-radius:6px}
+.mb-pos{color:var(--up);font-variant-numeric:tabular-nums}.mb-neg{color:var(--down);font-variant-numeric:tabular-nums}.mb-flat{color:var(--ink);font-variant-numeric:tabular-nums}
+.mb-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.mb-scroll table{min-width:680px}
+.mb-scroll th,.mb-scroll td{font-variant-numeric:tabular-nums}
+.mb-grid2{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px}
+.mb-stat{border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:10px;background:var(--panel)}
+.mb-stat b{font-size:20px;font-variant-numeric:tabular-nums}
+#risk-chart{width:100%;height:440px}
+#mom-chart{width:100%;height:440px}
+.mb-empty{padding:28px;text-align:center;color:var(--ink);font-weight:600;border:1px dashed var(--line);border-radius:10px;background:var(--panel)}
+@media(max-width:960px){.mb-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.mb-grid2{grid-template-columns:1fr}}
+@media(max-width:600px){.mb-kpis{grid-template-columns:1fr 1fr}.mb-kpi-v{font-size:24px}#risk-chart,#mom-chart{height:340px}.mb-filter{width:100%}}
+</style>
+<div class="wrap" id="market-boards-page">
+  <div class="page-head mb-top">
+    <div>
+      <h1>市场看板</h1>
+      <p>每日收盘数据入库后自动更新的市场风险与板块动量全景。</p>
+    </div>
+    <a class="btn btn-ghost" href="/saas/compare">回测对比 →</a>
+  </div>
+
+  <div class="mb-tabs" role="tablist" aria-label="市场看板切换">
+    <button type="button" id="mb-tab-risk" class="active" role="tab" aria-selected="true" data-tab="risk">大盘风险风向标</button>
+    <button type="button" id="mb-tab-momentum" role="tab" aria-selected="false" data-tab="momentum">聚类动量看板</button>
+  </div>
+
+  <div id="mb-panel-risk">
+    <section class="card">
+      <h2>全市场风险总览 <button type="button" class="tip-trigger" data-tip="收益口径为全 A 股日收益（前收盘复权口径 pct_chg）。综合风险分 = 波动率中位数、离散度、平均相关性、VaR 突破占比、组合 ES99 五项指标各自在过去 252 个交易日滚动分位的均值（0~100），越高代表近期风险指标处于历史偏高位置。预警灯：黄/红灯在相关系数跳升超过阈值或 VaR99 突破占比超阈值（默认 3%）时触发。指标反映市场风险水平而非涨跌方向预测，不构成投资建议。" aria-label="大盘风险风向标口径说明">?</button></h2>
+      <div class="mb-badges">
+        <span class="pill mb-pill">有效数据日：<b id="risk-date">加载中</b></span>
+        <span class="mb-pill" id="risk-partial" style="display:none">当日截面生成中，展示最近完整交易日
+          <button type="button" class="tip-trigger" data-tip="风向标在当日行情与市值全部入库后计算；若本地最新写入日截面尚未完整，系统只读最近一个截面指标完整的交易日。" aria-label="有效日期回退说明">?</button>
+        </span>
+        <span id="risk-alert-badge"></span>
+      </div>
+      <div class="mb-kpis">
+        <div class="mb-kpi"><div class="mb-kpi-l">综合风险分（0~100）<button type="button" class="tip-trigger" data-tip="五项风险指标 252 日滚动分位的等权均值；数值越高表示当前波动/相关性/尾部损失处于过去一年越高的分位。" aria-label="综合风险分说明">?</button></div><div class="mb-kpi-v" id="risk-k-score">—</div></div>
+        <div class="mb-kpi"><div class="mb-kpi-l">个股波动率中位数<button type="button" class="tip-trigger" data-tip="当日全部有效 A 股 EWMA 预测日波动率的中位数，卡片以百分比展示（非年化）。" aria-label="波动率中位数说明">?</button></div><div class="mb-kpi-v" id="risk-k-sigma">—</div></div>
+        <div class="mb-kpi"><div class="mb-kpi-l">平均两两相关性<button type="button" class="tip-trigger" data-tip="截面个股收益相关系数均值（0~1），越高说明个股齐涨齐跌的共振越强。" aria-label="平均相关性说明">?</button></div><div class="mb-kpi-v" id="risk-k-corr">—</div></div>
+        <div class="mb-kpi"><div class="mb-kpi-l">VaR99 突破占比<button type="button" class="tip-trigger" data-tip="当日实际跌幅超过模型 99% 置信度 VaR 阈值的股票比例；警戒线阈值为 3%。" aria-label="突破占比说明">?</button></div><div class="mb-kpi-v" id="risk-k-breach">—</div></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>历史序列走势（近 252 个完整交易日）</h2>
+      <div class="mb-seg" id="risk-series-seg">
+        <button type="button" data-metric="total_score" class="active">综合风险分</button>
+        <button type="button" data-metric="median_sigma">波动率中位数</button>
+        <button type="button" data-metric="avg_corr">平均相关性</button>
+        <button type="button" data-metric="breach_ratio">VaR 突破占比</button>
+      </div>
+      <div id="risk-chart"></div>
+    </section>
+
+    <section class="card">
+      <h2>行业风险分排行 <button type="button" class="tip-trigger" data-tip="按静态行业分类（reference.stock_basic.industry）对行业内成分股计算同一套风险指标与 252 日分位。默认按综合风险分从高到低排序，可用右侧筛选框快速定位行业。" aria-label="行业风险排行说明">?</button></h2>
+      <div class="mb-seg">
+        <button type="button" data-isort="total_score" class="active">按风险分</button>
+        <button type="button" data-isort="median_sigma">按波动率</button>
+        <button type="button" data-isort="avg_corr">按相关性</button>
+        <input type="text" class="mb-filter" id="risk-ind-filter" placeholder="筛选行业名称…">
+      </div>
+      <div class="mb-scroll"><table class="tbl">
+        <thead><tr><th>行业</th><th class="num">股票数</th><th class="num">风险分</th><th>预警状态</th><th class="num">波动率中位</th><th class="num">平均相关性</th><th class="num">突破占比</th></tr></thead>
+        <tbody id="risk-ind-tbody"><tr><td colspan="7">加载中…</td></tr></tbody>
+      </table></div>
+      <div class="mb-seg" style="margin-top:10px;margin-bottom:0">
+        <button type="button" id="risk-ind-more">展开全部行业</button>
+      </div>
+    </section>
+  </div>
+
+  <div id="mb-panel-momentum" style="display:none">
+    <section class="card">
+      <h2>概念板块动量全景 <button type="button" class="tip-trigger" data-tip="主口径 fwd_ret_w 为 T 日成分股等权再平衡的前瞻累计收益：末日数据需 T+1 收盘后补齐，故榜单默认展示最近已补齐交易日。速度排名按近 50 日前瞻收益；加速度 = 50 日收益截面排名 − 3 日收益截面排名（正数越大代表近 3 日排名跃升越猛）；共振指 50 日收益、均价收益与量能同向为正。概念池成员为当前标签快照，历史回看存在成分前视偏差，仅作市场结构研究参考，不构成投资建议。" aria-label="聚类动量口径说明">?</button></h2>
+      <div class="mb-badges">
+        <span class="mb-pill">源数据交易日：<b id="mom-overall-date">—</b></span>
+        <span class="mb-pill">前瞻收益已补齐榜单日：<b id="mom-fwd-date">—</b></span>
+        <span class="mb-pill" id="mom-lag-pill" style="display:none">末日 T+1 前瞻收益补齐中（正常一日滞后）</span>
+      </div>
+      <div class="mb-seg">
+        <button type="button" id="mom-view-accel" class="active">短窗跃升榜（加速度 Top 50）</button>
+        <button type="button" id="mom-view-speed">动量速度榜（50 日前瞻收益 Top 50）</button>
+        <input type="text" class="mb-filter" id="mom-filter" placeholder="筛选板块 / 概念名称…">
+      </div>
+    </section>
+
+    <div class="mb-grid2">
+      <section class="card">
+        <h2 id="mom-chart-title">加速度 Top 15 分布</h2>
+        <div id="mom-chart"></div>
+      </section>
+      <section class="card">
+        <h2>概念池宽度速览 <button type="button" class="tip-trigger" data-tip="统计当期全部概念池（不局限于 Top 榜单）中前瞻区间收益大于 0 的池占比，衡量当前板块轮动是普遍扩散还是少数抱团。括号内为该区间的有效样本池数。" aria-label="概念池宽度口径说明">?</button></h2>
+        <div id="mom-summary-box"></div>
+      </section>
+    </div>
+
+    <section class="card">
+      <h2 id="mom-table-title">动量明细</h2>
+      <div class="mb-scroll"><table class="tbl">
+        <thead><tr><th>序号</th><th>板块 / 概念池</th><th class="num">股票数</th><th class="num">前瞻3日</th><th class="num">前瞻20日</th><th class="num">前瞻50日</th><th class="num">速度排名</th><th class="num">3日排名</th><th class="num">加速度</th></tr></thead>
+        <tbody id="mom-tbody"></tbody>
+      </table></div>
+    </section>
+
+    <section class="card">
+      <h2>近期弱势池参考（前瞻 3 日 Bottom 10） <button type="button" class="tip-trigger" data-tip="截面近 3 日前瞻收益最低的 10 个概念池（参与判定的池要求股票数 ≥10）。全历史描述性检验（Newey-West t=−3.86，FDR q=0.001）曾观察到该组随后 3~5 个交易日平均继续跑输约 0.2%/日、效应约在 20 个交易日后消失。历史统计特征可能随市场制度变化，不构成卖出建议或收益承诺。" aria-label="弱势池统计口径说明">?</button></h2>
+      <div class="mb-scroll"><table class="tbl">
+        <thead><tr><th>板块 / 概念池</th><th class="num">股票数</th><th class="num">前瞻3日收益</th></tr></thead>
+        <tbody id="mom-avoid-tbody"></tbody>
+      </table></div>
+    </section>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/echarts.min.js"></script>
+<script>
+(function(){
+  'use strict';
+  var riskData = null;
+  var momData = null;
+  var riskChart = null;
+  var momChart = null;
+  var riskMetric = 'total_score';
+  var indSort = 'total_score';
+  var indExpanded = false;
+  var momView = 'accel';
+
+  function esc(s){
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+    });
+  }
+  function pct(v){
+    if (v === null || v === undefined || isNaN(Number(v))) return '—';
+    var cls = Number(v) > 0 ? 'mb-pos' : (Number(v) < 0 ? 'mb-neg' : 'mb-flat');
+    return '<span class="' + cls + '">' + (Number(v) * 100).toFixed(2) + '%</span>';
+  }
+  function numTxt(v, digits){
+    if (v === null || v === undefined || isNaN(Number(v))) return '—';
+    return Number(v).toFixed(digits == null ? 2 : digits);
+  }
+  function alertMeta(a){
+    if (a === 'red') return {color:'#C93A3A', text:'红灯 · 触发预警'};
+    if (a === 'amber') return {color:'#B4761F', text:'黄灯 · 关注'};
+    return {color:'#1E8E5A', text:'绿灯 · 未预警'};
+  }
+  function dotAlert(a, textOverride){
+    var m = alertMeta(a);
+    return '<span><span class="mb-dot" style="background:' + m.color + '"></span>' + esc(textOverride || m.text) + '</span>';
+  }
+
+  function switchTab(tab, pushUrl){
+    var isRisk = tab !== 'momentum';
+    document.getElementById('mb-panel-risk').style.display = isRisk ? '' : 'none';
+    document.getElementById('mb-panel-momentum').style.display = isRisk ? 'none' : '';
+    document.getElementById('mb-tab-risk').className = isRisk ? 'active' : '';
+    document.getElementById('mb-tab-momentum').className = isRisk ? '' : 'active';
+    document.getElementById('mb-tab-risk').setAttribute('aria-selected', isRisk ? 'true' : 'false');
+    document.getElementById('mb-tab-momentum').setAttribute('aria-selected', isRisk ? 'false' : 'true');
+    if (pushUrl !== false){
+      var url = new URL(location.href);
+      url.searchParams.set('tab', isRisk ? 'risk' : 'momentum');
+      try { window.history.replaceState({}, '', url.toString()); } catch (e) { /* 忽略不支持改 URL 的环境 */ }
+    }
+    if (isRisk){ loadRisk(); setTimeout(function(){ if (riskChart) riskChart.resize(); }, 0); }
+    else { loadMom(); setTimeout(function(){ if (momChart) momChart.resize(); }, 0); }
+  }
+
+  function renderRiskChart(){
+    if (!riskData || !window.echarts) return;
+    var s = riskData.series || {};
+    var key = riskMetric;
+    var isScore = key === 'total_score';
+    var mult = (key === 'median_sigma' || key === 'breach_ratio') ? 100 : 1;
+    var vals = (s[key] || []).map(function(v){ return v == null ? null : Number((v * mult).toFixed(4)); });
+    var names = {total_score:'综合风险分', median_sigma:'波动率中位数(%)', avg_corr:'平均相关性', breach_ratio:'VaR突破占比(%)'};
+    if (!riskChart) riskChart = echarts.init(document.getElementById('risk-chart'));
+    riskChart.setOption({
+      animation: false,
+      tooltip: {trigger:'axis', valueFormatter:function(v){ return v == null ? '—' : (isScore ? Number(v).toFixed(1) : Number(v).toFixed(3)); }},
+      grid: {left: 52, right: 24, top: 30, bottom: 58},
+      xAxis: {type:'category', data:s.dates || [], axisLabel:{color:'#6F6879'}},
+      yAxis: {type:'value', name:names[key], scale:!isScore, min:isScore?0:undefined, max:isScore?100:undefined, axisLabel:{color:'#6F6879'}, splitLine:{lineStyle:{color:'#E4DFEE'}}},
+      dataZoom: [{type:'inside'}],
+      series: [{name:names[key], type:'line', showSymbol:false, data:vals, lineStyle:{width:2.2, color:'#6750A4'}, itemStyle:{color:'#6750A4'}, areaStyle:{color:'rgba(103,80,164,0.12)'}}]
+    }, true);
+  }
+
+  function renderIndustries(){
+    if (!riskData) return;
+    var filter = (document.getElementById('risk-ind-filter').value || '').trim();
+    var list = (riskData.industries || []).filter(function(r){ return !filter || String(r.name).indexOf(filter) !== -1; });
+    list = list.slice().sort(function(a, b){
+      var va = a[indSort], vb = b[indSort];
+      return (vb == null ? -1e9 : vb) - (va == null ? -1e9 : va);
+    });
+    var total = list.length;
+    var shown = indExpanded || filter ? list : list.slice(0, 30);
+    var html = shown.map(function(r){
+      return '<tr><td>' + esc(r.name) + '</td><td class="num">' + (r.n_stocks != null ? esc(r.n_stocks) : '—') + '</td>' +
+        '<td class="num"><b>' + numTxt(r.total_score, 1) + '</b></td><td>' + dotAlert(r.alert, r.alert === 'red' ? '红灯' : (r.alert === 'amber' ? '黄灯' : (r.alert === 'green' ? '绿灯' : '—'))) + '</td>' +
+        '<td class="num">' + (r.median_sigma != null ? (r.median_sigma * 100).toFixed(2) + '%' : '—') + '</td>' +
+        '<td class="num">' + numTxt(r.avg_corr, 3) + '</td><td class="num">' + (r.breach_ratio != null ? (r.breach_ratio * 100).toFixed(2) + '%' : '—') + '</td></tr>';
+    }).join('');
+    if (!html) html = '<tr><td colspan="7">无匹配行业</td></tr>';
+    document.getElementById('risk-ind-tbody').innerHTML = html;
+    document.getElementById('risk-ind-more').textContent = indExpanded ? '收起前 30 个行业' : ('展开全部 ' + total + ' 个行业');
+  }
+
+  function loadRisk(){
+    if (riskData) return;
+    fetch('/api/saas/market-boards/market_risk').then(function(r){ return r.json(); }).then(function(d){
+      if (!d.ok || d.empty || !d.data){
+        document.getElementById('risk-ind-tbody').innerHTML = '<tr><td colspan="7" class="mb-empty">看板快照尚未生成，每日收盘数据入库后自动更新</td></tr>';
+        document.getElementById('risk-date').textContent = '待首次更新';
+        return;
+      }
+      riskData = d.data;
+      document.getElementById('risk-date').textContent = riskData.latest_date;
+      document.getElementById('risk-partial').style.display = riskData.partial_latest_ignored ? '' : 'none';
+      document.getElementById('risk-alert-badge').innerHTML = dotAlert(riskData.market.alert);
+      document.getElementById('risk-k-score').textContent = numTxt(riskData.market.total_score, 1);
+      document.getElementById('risk-k-sigma').textContent = riskData.market.median_sigma != null ? (riskData.market.median_sigma * 100).toFixed(2) + '%' : '—';
+      document.getElementById('risk-k-corr').textContent = numTxt(riskData.market.avg_corr, 3);
+      document.getElementById('risk-k-breach').textContent = riskData.market.breach_ratio != null ? (riskData.market.breach_ratio * 100).toFixed(2) + '%' : '—';
+      renderRiskChart();
+      renderIndustries();
+    }).catch(function(){
+      document.getElementById('risk-date').textContent = '加载失败，请刷新重试';
+    });
+  }
+
+  function shortName(k){
+    return String(k || '').replace(/^东财概念:/, '').replace(/^申万L3:/, '申万:');
+  }
+
+  function renderMom(){
+    if (!momData) return;
+    var c = (momData.types || {}).concept || {speed_top:[], accel_top:[], avoid:[], breadth:{}};
+    var rows = (momView === 'accel' ? c.accel_top : c.speed_top) || [];
+    var filter = (document.getElementById('mom-filter').value || '').trim();
+    if (filter) rows = rows.filter(function(r){ return String(r.pool_key).indexOf(filter) !== -1; });
+
+    document.getElementById('mom-chart-title').textContent = momView === 'accel' ? '加速度 Top 10：3 日 vs 50 日前瞻收益' : '速度 Top 10：3 日 vs 50 日前瞻收益';
+    document.getElementById('mom-table-title').textContent = momView === 'accel' ? '加速度 Top 50 明细' : '50 日速度 Top 50 明细';
+    var top10 = rows.slice(0, 10);
+    if (momChart || window.echarts){
+      if (!momChart) momChart = echarts.init(document.getElementById('mom-chart'));
+      var labels = top10.map(function(r){ return shortName(r.pool_key); }).reverse();
+      var v3 = top10.map(function(r){ return r.fwd_ret_3 != null ? Number((r.fwd_ret_3 * 100).toFixed(2)) : null; }).reverse();
+      var v50 = top10.map(function(r){ return r.fwd_ret_50 != null ? Number((r.fwd_ret_50 * 100).toFixed(2)) : null; }).reverse();
+      momChart.setOption({
+        animation: false,
+        tooltip: {trigger:'axis', axisPointer:{type:'shadow'}, formatter:function(params){
+          var i = params && params.length ? (top10.length - 1 - params[0].dataIndex) : 0;
+          var item = rows[i];
+          if (!item) return '';
+          return '<b>' + esc(item.pool_key) + '</b><br/>前瞻3日：' + (item.fwd_ret_3 != null ? (item.fwd_ret_3*100).toFixed(2)+'%' : '—') +
+            '<br/>前瞻20日：' + (item.fwd_ret_20 != null ? (item.fwd_ret_20*100).toFixed(2)+'%' : '—') +
+            '<br/>前瞻50日：' + (item.fwd_ret_50 != null ? (item.fwd_ret_50*100).toFixed(2)+'%' : '—') +
+            '<br/>速度排名 ' + (item.speed_rank != null ? item.speed_rank : '—') + ' / 加速度 ' + (item.acceleration != null ? item.acceleration : '—');
+        }},
+        legend: {top:0, textStyle:{color:'#241F2E'}},
+        grid: {left: 118, right: 36, top: 36, bottom: 32},
+        xAxis: {type:'value', name:'%', axisLabel:{formatter:'{value}%', color:'#6F6879'}, splitLine:{lineStyle:{color:'#E4DFEE'}}},
+        yAxis: {type:'category', data:labels, axisLabel:{color:'#241F2E', width:108, overflow:'truncate'}},
+        series: [
+          {name:'近3日前瞻收益', type:'bar', data:v3, itemStyle:{color:'#6750A4', borderRadius:[0,4,4,0]}, barMaxWidth:12},
+          {name:'近50日前瞻收益', type:'bar', data:v50, itemStyle:{color:'#B7A6E8', borderRadius:[0,4,4,0]}, barMaxWidth:12}
+        ]
+      }, true);
+    }
+
+    var html = rows.map(function(r, i){
+      var isInt = function(v){ return v == null ? '—' : esc(v); };
+      return '<tr><td>' + (i + 1) + '</td><td>' + esc(r.pool_key) + '</td><td class="num">' + isInt(r.n_stocks) + '</td>' +
+        '<td class="num">' + pct(r.fwd_ret_3) + '</td><td class="num">' + pct(r.fwd_ret_20) + '</td><td class="num">' + pct(r.fwd_ret_50) + '</td>' +
+        '<td class="num">' + isInt(r.speed_rank) + '</td><td class="num">' + isInt(r.short_rank) + '</td><td class="num">' + (r.acceleration != null && Number(r.acceleration) > 0 ? '<span class="mb-pos">+' + esc(r.acceleration) + '</span>' : isInt(r.acceleration)) + '</td></tr>';
+    }).join('');
+    document.getElementById('mom-tbody').innerHTML = html || '<tr><td colspan="9">无匹配板块</td></tr>';
+
+    var ah = (c.avoid || []).map(function(r){
+      return '<tr><td>' + esc(r.pool_key) + '</td><td class="num">' + (r.n_stocks != null ? esc(r.n_stocks) : '—') + '</td><td class="num">' + pct(r.fwd_ret_3) + '</td></tr>';
+    }).join('');
+    document.getElementById('mom-avoid-tbody').innerHTML = ah || '<tr><td colspan="3">暂无满足条件的弱势池数据</td></tr>';
+
+    var b = c.breadth || {};
+    var ratioLine = function(label, key, vk){
+      var rv = b[key];
+      var txt = rv != null ? '<b class="mb-flat">' + (rv * 100).toFixed(1) + '%</b>' : '<b>—</b>';
+      return '<div class="mb-stat">' + label + '上涨池占比：' + txt + '（有效 ' + esc(b[vk] != null ? b[vk] : '—') + ' 池）</div>';
+    };
+    document.getElementById('mom-summary-box').innerHTML =
+      '<div class="mb-stat">当期覆盖概念池总数：<b>' + esc(b.pool_total != null ? b.pool_total : '—') + '</b></div>' +
+      ratioLine('近 3 日前瞻收益', 'pos_ratio_3', 'valid_3') +
+      ratioLine('近 20 日前瞻收益', 'pos_ratio_20', 'valid_20') +
+      ratioLine('近 50 日前瞻收益', 'pos_ratio_50', 'valid_50');
+  }
+
+  function loadMom(){
+    if (momData){ renderMom(); return; }
+    fetch('/api/saas/market-boards/momentum').then(function(r){ return r.json(); }).then(function(d){
+      if (!d.ok || d.empty || !d.data){
+        document.getElementById('mom-tbody').innerHTML = '<tr><td colspan="10">看板快照尚未生成，每日收盘数据入库后自动更新</td></tr>';
+        document.getElementById('mom-overall-date').textContent = '待首次更新';
+        return;
+      }
+      momData = d.data;
+      document.getElementById('mom-overall-date').textContent = momData.latest_date_overall || '—';
+      document.getElementById('mom-fwd-date').textContent = momData.latest_date || '—';
+      document.getElementById('mom-lag-pill').style.display = momData.fwd_lag ? '' : 'none';
+      renderMom();
+    }).catch(function(){
+      document.getElementById('mom-overall-date').textContent = '加载失败，请刷新重试';
+    });
+  }
+
+  document.querySelectorAll('.mb-tabs button').forEach(function(b){
+    b.addEventListener('click', function(){ switchTab(b.dataset.tab, true); });
+  });
+  document.querySelectorAll('#risk-series-seg button').forEach(function(b){
+    b.addEventListener('click', function(){
+      riskMetric = b.dataset.metric;
+      document.querySelectorAll('#risk-series-seg button').forEach(function(x){ x.className = x === b ? 'active' : ''; });
+      renderRiskChart();
+    });
+  });
+  document.querySelectorAll('[data-isort]').forEach(function(b){
+    b.addEventListener('click', function(){
+      indSort = b.dataset.isort;
+      document.querySelectorAll('[data-isort]').forEach(function(x){ x.className = x === b ? 'active' : ''; });
+      renderIndustries();
+    });
+  });
+  document.getElementById('risk-ind-filter').addEventListener('input', renderIndustries);
+  document.getElementById('risk-ind-more').addEventListener('click', function(){ indExpanded = !indExpanded; renderIndustries(); });
+  document.getElementById('mom-view-accel').addEventListener('click', function(){
+    momView = 'accel'; document.getElementById('mom-view-accel').className = 'active'; document.getElementById('mom-view-speed').className = ''; renderMom();
+  });
+  document.getElementById('mom-view-speed').addEventListener('click', function(){
+    momView = 'speed'; document.getElementById('mom-view-speed').className = 'active'; document.getElementById('mom-view-accel').className = ''; renderMom();
+  });
+  document.getElementById('mom-filter').addEventListener('input', renderMom);
+  window.addEventListener('resize', function(){
+    if (riskChart) riskChart.resize();
+    if (momChart) momChart.resize();
+  });
+
+  var initTab = new URLSearchParams(location.search).get('tab');
+  switchTab(initTab === 'momentum' ? 'momentum' : 'risk', false);
+})();
+</script>
+{% endblock %}

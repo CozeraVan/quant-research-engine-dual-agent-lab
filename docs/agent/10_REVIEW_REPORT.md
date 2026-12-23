@@ -1,5 +1,21 @@
 # Review Report
 
+## 2026-12-23 Compare 与市场看板自审报告
+
+- **Review Status**：PASS（代码/UI 自审无 Required Fixes；已按 R-DEPLOY-001 部署公网并完成真实快照推送与公网只读/权限边界核验；**已获用户人工验收通过并授权提交（2026-12-24）**）。
+- **先 RED 后 GREEN**：`tests/test_saas_compare_and_boards.py` 初版 8 failed（缺 policy 键/模块/路由），补齐实现后通过；`test_barometer_readiness.py` 覆盖写前 NULL 拒绝落库（断言 upsert 零调用）、重试成功与超时抛错、warmup 历史分位不误伤、读取层有效日回退。
+- **定向与门禁**：barometer 相关 31 passed；新功能+模板 inline JS（node --check 真跑，skip 仅为无内联 script 模板）+ 静默 catch/TDZ/条件键守卫 + 灰字守卫 + 权限策略/会员/console/净值跟踪/RC 共 **200 passed** 与 **176 passed / 14 skipped**；`test_saas_job_endpoint_audit.py` 通过（新增对比接口用 query 参数且复用 `_require_completed_result`，IDOR 路由清单不变）。
+- **全量回归**：`QRE_SCHEDULING_LOCK_PATH=/tmp/qre-test-isolated-refresh.lock uv run pytest -q`（本机生产刷新锁被常驻 PID 2517 持有，按既有惯例隔离测试锁路径）= **4186 passed, 38 skipped, 1 failed（645.44s）**。
+  - 唯一失败 `tests/test_saas_agent_api.py:849 test_nightly_window_inside_window_is_not_limited` 为**既有测试墙上时钟缺陷，与本改动无关**：测试固定窗口 `"00:00-23:59"`，而 `agent_api.py:391-402` `_nightly_eligible_at` 只取整点 `end_h=23` 并判 `< 23`，故每天 **23:00–23:59** 必失败；全量恰在 23:47 左右跑到。单独复跑该用例稳定 1 failed，`git diff HEAD` 确认 `agent_api.py` 与该测试文件均零改动。留待后续单独修复测试窗口写法（本次范围克制不改无关文件）。
+- **真实浏览器（Playwright Chromium）**：`.tmp/boards-compare-ux/audit.py` 跑 1440×900 桌面 + 375×812 移动端（带登录态头），报告 `.tmp/boards-compare-ux/report.json`：**pageerrors=[]、http_5xx=[]**，三页移动端 `scrollWidth=375=innerWidth`；2 任务同区间时表总收益 `36.42%` 与重叠曲线末值一致，4 任务不同区间时曲线按 `2025-07-01~2026-12-18` 重叠段归零而完整区间指标行保持原值。
+- **截图自审并迭代（证据均在 `.tmp/boards-compare-ux/`）**：首轮截图（`compare_4_desktop.png`、`risk_desktop.png`、`mom_desktop.png`、`compare_mobile.png`）发现 4 处真实设计问题并已修复复测（`mom_desktop.png`、`compare_mobile.png`、`mom_mobile.png` 为修复后截图）：
+  1. 原“事后验证 T+5”卡在最新截面日结构上无未来样本，整卡显示“—” → 改为按全量 1780 池实时计算的“概念池宽度速览”（各区间正收益池占比与有效池数，payload 新增 `breadth` 字段）；
+  2. 加速度整数差柱图柱长趋同不直观 → 改为 Top10「近 3 日 vs 近 50 日前瞻收益(%)」双系列条形图 + 富 tooltip（完整池名与 3/20/50 日收益、排名）；
+  3. 明细表与回避表含大量未补齐 `fwd_ret_5` 空列 → 精简主表为 3/20/50 日列、回避表只留 3 日前瞻收益列；
+  4. 移动端首列标签 nowrap 过宽挤掉所有数据列 → 首列限制 112~126px 可折行并精简“曲线区间”行名，同时修正最优列 `total_cost` 反向与 `benchmark_return=0.0` 边界判断。
+  - 注：全页截图中部的紫色顶栏横条是 Playwright `full_page` 对 `position:fixed` 顶栏的分段拼接伪影，非页面布局错位；全站夜间模式总开关按既有决策保持暂停（`NIGHT_PAUSED=true`），新样式全部用 `var(--lav)`/`--up`/`--down`/`--line`/`--ink` token 未写死 CSS 色。
+- **公网只读与边界实测（在 ECS 上对 `https://aguhuice.com` 请求）**：`/healthz`=200、`/api/agent/jobs`=404、`/api/saas/market-boards/market_risk` 200（source_date=2026-12-23、total_score≈83.4127）、`momentum` 200（concept_count=1780、speed_top=50）、未知 board=404、无 token push=401；匿名对比公开 showcase `?jobs=83,398`=200（2 任务，区间 2009-01-05~2026-10-30），匿名对比 3 个 showcase 任务=**403 `compare_limit_exceeded`（max_compare_jobs=2）**，非法参数=400，匿名 `/api/saas/console/policies`=404、`/saas/console`=404；ECS `tier_policies` 已落 `max_compare_jobs`（guest/member=2、paid/starter/advanced/diamond=4），`market_board_snapshots` owner=`aguhuice`；`sitemap.xml` 含两个新 URL；首次本机脚本真实 HTTPS 推送返回 `ok:true` 两板均 `updated:true`（31KB/51KB）。
+
 ## 2026-12-22 收款链路加固自审
 
 - **Review Status**：PASS（无Required Fixes；已部署ECS且生产默认支付关闭经接口核验；已获用户授权提交）。

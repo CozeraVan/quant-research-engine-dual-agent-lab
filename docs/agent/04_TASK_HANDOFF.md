@@ -1,5 +1,19 @@
 # Task Handoff
 
+## 2026-12-23 回测对比 Compare 与市场看板公网（已上线并获人工验收）
+
+- 公网入口（公开只读）：`https://aguhuice.com/saas/market-boards`（`?tab=risk` 大盘风险 / `?tab=momentum` 聚类动量）、`https://aguhuice.com/saas/compare`（回测对比）。导航：顶栏“市场看板”；个人中心下拉“回测对比”；个人中心回测记录工具栏“回测对比”。
+- 权益：Compare 上限走 `tier_policies.max_compare_jobs`（游客/内测默认 2、付费默认 4、admin 固定 8、0=角色默认、允许 0~8），在 9090 权限表“对比任务数”列修改即生效（R-ADMIN-001 已同源）。看板快照公开无需登录；对比接口严格复用 `_require_completed_result`（本人/游客会话/verified showcase 规则不变，他人 404、匿名私有 401）。
+- 日常自动更新链（本机 systemd，均已安装并 daemon-reload）：
+  - `qre-barometer.timer`（工作日 18:30）→ drop-in `/etc/systemd/system/qre-barometer.service.d/boards.conf`：先轮询等 `stock_daily` 与 `daily_basic` 当日行数 ≥1000（最多 150min、每 60s 一次）再算，算完 `ExecStartPost` 推 `market_risk` 快照到公网。
+  - `cluster-ashare-daily.timer`（17:30）→ drop-in `/etc/systemd/system/cluster-ashare-daily.service.d/boards-push.conf`：追加在 `src.pool_momentum` 之后推 `momentum` 快照。
+  - 手工补推命令（仓库根目录，自动读 `/etc/qre-saas-worker.env`）：`.venv/bin/python scripts/push_market_boards.py --board all`；只看本地体积不发送加 `--dry-run`；源库默认本机 socket `tushare_data`（可用环境变量 `QRE_BOARD_PUSH_DB_URL` 覆盖）。推送鉴权为 `X-Worker-Token`，服务端防旧日期回滚（同日期允许重推修正），读缓存 push 后立即失效。
+- 回滚（如人工验收不通过）：
+  - ECS 代码/模板：回滚目录 `/tmp/qre-boards-compare-pre-20261223T154930Z`（8 个旧文件）或 `/tmp/qre-deploy-20261223T154936Z.bak`，恢复后**删除本次新增的 4 个远端文件**（`saas/compare.py`、`saas/market_boards.py`、`saas/templates/job_compare.html`、`saas/templates/market_boards.html`）并 `sudo systemctl restart qre-saas`。新增列 `max_compare_jobs` 与表 `market_board_snapshots` 对旧代码无害可保留，或清理需 postgres 执行。
+  - 本机 barometer drop-in：删除 `/etc/systemd/system/qre-barometer.service.d/boards.conf` 与 `cluster-ashare-daily.service.d/boards-push.conf` 后 `sudo systemctl daemon-reload`。barometer 代码与 DB 历史数据修复本身不建议回退（修复了真实空值根因）。
+- 本机 8080 进程未重启：DB 中 12-16/21/23 已重算为非空，8080 在缓存 TTL 到期后直接显示健康分数；`gui/market_risk.py` 的读取层回退增强随 8080 下次重启生效。
+- 已获用户人工验收通过并授权提交（2026-12-24）。本地临时预览库 `qre_boards_ux_preview` 与 18092 服务仅作隔离演示，与生产无连接。
+
 ## 2026-12-22 收款链路代码推进完成（待验收提交）
 
 - 前一批已推送至 `a92b23a`；本轮S1（manual禁模拟支付/退款、前端退款提示、9090预填单号与尾号）与S2（配额403 code、new失败购买链接、membership `?sku=&next=` 安全自动弹协议框与成功后回跳）已部署ECS并通过全量4171 passed（0 failed/0 error）。本轮代码已获用户授权提交；回滚点 `/tmp/qre-deploy-20261222T140241Z.bak`。

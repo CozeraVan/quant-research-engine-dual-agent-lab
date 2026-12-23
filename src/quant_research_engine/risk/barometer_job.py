@@ -39,6 +39,7 @@ import datetime as dt
 import json
 import logging
 import os
+import time
 from typing import Any
 
 import numpy as np
@@ -220,6 +221,66 @@ def ensure_storage(engine) -> None:
     with engine.begin() as conn:
         for stmt in DDL:
             conn.execute(text(stmt))
+
+
+#: 单日截面最少有效股票数（正常全 A ~5500；低于该值视为当日行情未就绪）
+MIN_READY_STOCKS = 1000
+
+
+def market_date_row_count(engine, trade_date: dt.date) -> tuple[int, int]:
+    """返回 (stock_daily 非空收益行数, daily_basic 当日行数)，用于日更就绪判定。"""
+    with engine.connect() as conn:
+        r_cnt = int(conn.execute(text(
+            "SELECT count(*) FROM public.stock_daily "
+            "WHERE trade_date = :d AND pct_chg IS NOT NULL"
+        ), {"d": trade_date}).scalar() or 0)
+        mv_cnt = int(conn.execute(text(
+            "SELECT count(*) FROM reference.daily_basic WHERE trade_date = :d"
+        ), {"d": trade_date}).scalar() or 0)
+    return r_cnt, mv_cnt
+
+
+def wait_until_market_ready(
+    engine,
+    trade_date: dt.date,
+    timeout_minutes: float,
+    poll_seconds: float = 60.0,
+    *,
+    sleep_fn=time.sleep,
+) -> dict[str, Any]:
+    """轮询等待当日行情与市值落库；超时抛 TimeoutError，绝不继续写空值行。"""
+    deadline = time.monotonic() + max(0.0, float(timeout_minutes)) * 60.0
+    while True:
+        r_cnt, mv_cnt = market_date_row_count(engine, trade_date)
+        if r_cnt >= MIN_READY_STOCKS and mv_cnt >= MIN_READY_STOCKS:
+            return {"ready": True, "stock_daily_rows": r_cnt, "daily_basic_rows": mv_cnt}
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError(
+                f"{trade_date} 行情未就绪（stock_daily={r_cnt}, daily_basic={mv_cnt}，"
+                f"阈值 {MIN_READY_STOCKS}），已等待 {timeout_minutes} 分钟，拒绝写空值行"
+            )
+        log.info(
+            "%s 行情未就绪（stock_daily=%d, daily_basic=%d），%ss 后重试…",
+            trade_date, r_cnt, mv_cnt, poll_seconds,
+        )
+        sleep_fn(min(float(poll_seconds), max(0.0, remaining)))
+
+
+def assert_market_rows_complete(rows: list[dict[str, Any]]) -> None:
+    """写入红线：market 行不得缺截面样本或截面波动率中位数（防缺日期写 NULL 覆盖好数据）。
+
+    早期历史回放的滚动分位 warmup 会使 total_score=None，属正常；但 n_stocks 或
+    median_sigma 为 None 只可能是当日收益面板缺该日期。
+    """
+    bad = [
+        str(r.get("trade_date")) for r in rows
+        if r.get("scope") == "market"
+        and (r.get("n_stocks") is None
+             or (r.get("indicators") or {}).get("median_sigma") is None)
+    ]
+    if bad:
+        raise RuntimeError(f"market_risk 收益面板缺日期/截面为空，拒绝写入 NULL 行: {bad}")
 
 
 def upsert_daily(engine, rows: list[dict[str, Any]]) -> int:
@@ -494,6 +555,7 @@ def run_range(
                 cluster_groups_by_date[d] = fetch_cluster_groups(engine, d.date())
         log.info("chunk [%s, %s] 计算…", c0, c1)
         rows = compute_chunk(returns, weights, industry_groups, cluster_groups_by_date, write_dates)
+        assert_market_rows_complete(rows)
         written = upsert_daily(engine, [_jsonable(r) for r in rows])
         total_rows += written
         log.info("chunk [%s, %s] 写入 %d 行", c0, c1, written)
@@ -535,6 +597,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--no-json", action="store_true", help="不写 JSON 产物")
     parser.add_argument("--no-cluster", action="store_true", help="不取动态簇分组")
     parser.add_argument("--db-url", default=None)
+    parser.add_argument("--wait-minutes", type=float, default=0.0, help="单日模式：行情未就绪时最多轮询等待分钟数（0=不等待）")
+    parser.add_argument("--poll-seconds", type=float, default=60.0, help="单日模式就绪轮询间隔秒数")
     args = parser.parse_args(argv)
 
     engine = get_engine(args.db_url)
@@ -546,6 +610,9 @@ def main(argv: list[str] | None = None) -> None:
         d = latest_trade_date(engine)  # 日更默认：最近交易日
         log.info("未指定日期，默认最近交易日 %s", d)
     if d is not None:
+        if args.wait_minutes > 0:
+            ready = wait_until_market_ready(engine, d, args.wait_minutes, args.poll_seconds)
+            log.info("行情就绪检查通过：%s", ready)
         summary = run_date(engine, d, write_json=not args.no_json, fetch_cluster=not args.no_cluster)
     else:
         summary = run_range(

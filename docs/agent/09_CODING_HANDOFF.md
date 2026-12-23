@@ -1,5 +1,19 @@
 # Coding Handoff
 
+## 2026-12-23 回测横向对比 Compare 与市场看板公网化（已部署公网，已获人工验收并提交）
+
+- 合同：`change_requests/CR-2026-12-23_compare_and_market_boards.md`，实施计划见 `08_IMPLEMENTATION_BRIEF.md` 顶部；用户指令“先完善功能和UI设计，然后再上公网”，按 R-DEPLOY-001 已测试、部署公网并首次推送真实快照，**已获用户人工验收通过并授权提交（2026-12-24）**。
+- 新增文件（均已部署到 ECS）：
+  - `src/quant_research_engine/gui/saas/compare.py`：`build_compare_payload` 纯函数 + `register_compare_routes(app)`；页面 `GET /saas/compare`（`job_compare.html`），接口 `GET /api/saas/compare?jobs=...`。
+  - `src/quant_research_engine/gui/saas/market_boards.py`：快照表自愈、payload 压缩纯函数（含全量截面 `breadth` 宽度统计）、单调 upsert push 接口 `POST /api/saas/internal/market-boards/snapshot`（`X-Worker-Token` 鉴权）、公开读接口 `GET /api/saas/market-boards/<board>`（60s 缓存、push 即失效），页面 `GET /saas/market-boards`（`market_boards.html`）。
+  - `scripts/push_market_boards.py`：本机压缩并推送（`--board all|market_risk|momentum`、`--dry-run`），默认本机库 URL `postgresql+psycopg:///tushare_data`（可 `QRE_BOARD_PUSH_DB_URL` 覆盖），凭据复用 `/etc/qre-saas-worker.env`。
+  - `deploy/scheduling/barometer-boards.conf`、`deploy/scheduling/cluster-boards-push.conf`；测试 `tests/test_barometer_readiness.py`（6 例）、`tests/test_saas_compare_and_boards.py`（8 例）。
+- 修改文件（均已部署到 ECS）：`saas/app.py`（`tier_policies.max_compare_jobs` 自愈补列与默认值回填、`_get_policy`、console policies GET/POST 支持 0~8 且 0=角色默认、挂载两个 register 模块与 `app.extensions["require_completed_result"]`）、`saas/membership.py`（`POLICY_INT_KEYS` 与 6 角色默认 guest/member=2、付费=4）、`console.html`（权限表新增“对比任务数”列与 tip，同源编辑）、`base.html`（顶栏加“市场看板”，个人中心下拉加“回测对比”）、`_profile_records.html`（工具栏加“回测对比”链接）、`static/sitemap.xml`（加两 URL）、`risk/barometer_job.py`（`--wait-minutes/--poll-seconds` 就绪等待 + `assert_market_rows_complete` 写前拦截 NULL 行）、`gui/market_risk.py`（只读完整截面日并返回 `latest_overall_date`/`partial_latest_ignored`）、`deploy/saas/cloud_schema.sql`。
+- 数据修复（本机 `tushare_data`）：先备份 678 行到 `/home/van/quant-workspace/backups/barometer-null-fix-20261223/market_risk_daily_rows.csv`，再官方幂等 `run_range(2026-12-16..2026-12-23)` 重算；market 分数 12-16=66.90、12-21=67.22、12-23=83.41（warmup 均 false）。
+- ECS 部署：任务级回滚目录 `/tmp/qre-boards-compare-pre-20261223T154930Z`（8 个旧文件）+ 脚本回滚副本 `/tmp/qre-deploy-20261223T154936Z.bak`；12 个部署文件本地与 ECS SHA256 逐一相等，`qre-saas` active，未触碰本机 Worker、未改支付开关、未跑真实回测。
+- 本机 systemd drop-in 已安装并 `daemon-reload`（只影响 oneshot 下次触发）：`/etc/systemd/system/qre-barometer.service.d/boards.conf`、`/etc/systemd/system/cluster-ashare-daily.service.d/boards-push.conf`（`ExecStartPost` 确认在 `src.pool_momentum` 之后）。
+- 本地 UI 预览服务保留运行：`127.0.0.1:18092`（PID 482703，独立临时库 `qre_boards_ux_preview`），浏览器可开 `http://localhost:18092/saas/compare` 与 `/saas/market-boards`；若需清理：kill 482703 并由 postgres 删 `qre_boards_ux_preview`。
+
 ## 2026-12-22 收款链路模拟隔离与购买回跳闭环（已部署并获授权提交）
 
 - 上一批个人收款manual闭环与NL跨表已提交推送`a92b23a`；本轮按用户「收款环节还没搞定，请你先进行代码上的推进」继续做纯代码推进，CR=`change_requests/CR-2026-12-22_payment_link_hardening_loop.md`。无schema变更，未开生产支付开关、未真实支付。

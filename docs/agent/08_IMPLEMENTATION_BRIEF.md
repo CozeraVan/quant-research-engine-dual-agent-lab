@@ -1,5 +1,16 @@
 # Implementation Brief
 
+## 2026-12-23 回测对比 Compare 与市场看板公网化
+
+> 合同：`change_requests/CR-2026-12-23_compare_and_market_boards.md`。用户指令“先完善功能和UI设计，然后再上公网”；R-DEPLOY-001 先测试部署、未人工验收不 commit/push。
+
+1. Barometer 修复：写入前 `assert_market_rows_complete` 拦截 NULL 截面行；单日模式 `--wait-minutes/--poll-seconds` 等 stock_daily+daily_basic 就绪；`market_risk_overview` 只读完整有效日并回传 `latest_overall_date`/`partial_latest_ignored`。备份后官方 `run_range` 重算 12-16~12-23。
+2. `membership.py`/`app.py`/`cloud_schema.sql`/`console.html` 加 `max_compare_jobs`（guest/member=2，付费=4，admin=8，0=角色默认）同源权限。
+3. 新模块 `gui/saas/compare.py`（纯函数曲线重叠归零/抽样/指标映射 + `register_compare_routes`），复用 `app.extensions["require_completed_result"]` 保证 IDOR/showcase 语义零分叉；模板 `job_compare.html`。
+4. 新模块 `gui/saas/market_boards.py`（表自愈、push 鉴权+单调 upsert、公开读缓存、本地数据裁剪纯函数）+ 路由 `/saas/market-boards`、`/api/saas/market-boards/<board>`；模板 `market_boards.html`。
+5. `scripts/push_market_boards.py` 复用 `load_worker_env`/`_http_json`；两个 systemd drop-in（`deploy/scheduling/barometer-boards.conf`、`cluster-boards-push.conf`）接 ExecStart/ExecStartPost。
+6. 定向测试（先 RED）→ 模板 JS/灰字/静默守卫 → Chromium 浅色系 1280/375 与交互验收 → `deploy-ecs.sh` 备份部署 + postgres 预建/核验表权限（若需要）+ 首次快照推送 + 公网核验 → 更新 09/10/04/05/11/06/14 文档。全量回归在本机日更结束后跑或隔离 `QRE_SCHEDULING_LOCK_PATH` 跑。
+
 ## 2026-12-22 净值跟踪方案A与M0只读RC展示
 
 > 合同：`change_requests/CR-2026-12-22_nav_tracking_slots_and_rc_m0.md`。用户批准方案A且价格不动；按R-DEPLOY-001先测试部署验收，未经人工验收不commit/push。

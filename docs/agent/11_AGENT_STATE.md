@@ -1,5 +1,12 @@
 # Agent State
 
+## 2026-12-23 当前焦点：Compare 与市场看板已上公网（待用户人工验收，未 commit/push）
+
+- 用户批准“8080 功能完善并上公网”推荐项：回测横向对比 Compare（`/saas/compare`）、大盘风险风向标 + 聚类动量合并看板（`/saas/market-boards`）。8080 本体仍留本地不对外，未搬因子晋升/深度验证/运维写接口。
+- 已按 R-DEPLOY-001 部署 ECS 并首次推送真实快照，12 个远端文件与本地 SHA256 一致，`qre-saas` active；支付开关未动、未跑真实回测、Worker 未重启。状态：**已获用户人工验收通过并授权提交（2026-12-24）**（回滚点与操作手册见 `04_TASK_HANDOFF.md` 顶部、`09_CODING_HANDOFF.md` 顶部）。
+- 顺带根治本机 barometer 抢跑写 NULL 行：根因为 18:30 跑时 `stock_daily` 未入完（12-23 quant-ts-daily 19:20 才结束），修复为等就绪 + 写前拦截 + 读取回退完整日，已备份重算 12-16/21/23（12-23 风险分 83.41）；本机 barometer/cluster 日更 drop-in 已自动接入快照推送。
+- 测试：定向/门禁/回归大批全绿；全量 `4186 passed / 38 skipped / 1 failed`（唯一失败为 `tests/test_saas_agent_api.py:849` 既有“23:00–23:59 固定窗口按整点解析必挂”测试时间缺陷，`agent_api.py` 零改动、单独复跑同样失败，留待非本批次处理）。Chromium 桌面+375px 报告 `.tmp/boards-compare-ux/report.json`（0 pageerror、0 5xx、零横溢），截图经人工看图后做了一轮 UI 精修（宽度速览替代全空事后验证卡、双系列对比柱图、移动首列收窄）。
+
 ## 2026-12-22 当前焦点：收款链路推进（已提交收尾）
 
 - 前一批manual闭环+NL跨表已推送`a92b23a`。本轮S1模拟接口manual隔离与S2配额→购买→回跳已部署公网，全量4171 passed/0 failed/0 error，生产支付仍默认关闭。本轮S1/S2代码、测试、CR与文档**已获用户授权提交并推送**（2026-12-22收工提交）。

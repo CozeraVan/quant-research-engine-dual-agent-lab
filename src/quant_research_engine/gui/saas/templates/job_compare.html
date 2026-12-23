@@ -1,0 +1,336 @@
+{% extends "base.html" %}
+{% block title %}回测对比 · A股回测台{% endblock %}
+{% block description %}并排对比 2~4 个 A 股量化策略回测任务的收益、超额收益、最大回撤、夏普与交易磨损，净值曲线按共同区间对齐。{% endblock %}
+{% block body %}
+<style>
+.cmp-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.cmp-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.cmp-slots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0 14px}
+.cmp-slot{border:1px solid var(--line);border-radius:8px;padding:12px;background:var(--panel)}
+.cmp-slot label{display:block;font-weight:600;color:var(--ink);margin:0 0 6px}
+.cmp-slot input{width:100%}
+.cmp-banner{display:flex;gap:10px;align-items:center;flex-wrap:wrap;border:1px solid var(--line);background:var(--tint);border-radius:8px;padding:12px 14px;margin-bottom:14px;color:var(--ink)}
+.cmp-pill{display:inline-block;padding:3px 10px;border-radius:6px;background:var(--panel);border:1px solid var(--line);font-weight:600;color:var(--ink)}
+.cmp-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.cmp-table th,.cmp-table td{white-space:nowrap;font-variant-numeric:tabular-nums}
+.cmp-name-link{font-weight:700;font-size:16px;color:var(--ink)}
+.cmp-table th:first-child,.cmp-table td:first-child{position:sticky;left:0;background:var(--panel);z-index:1}
+.cmp-sub{display:block;font-weight:400;font-size:14px;color:var(--ink)}
+.cmp-best{background:var(--tint);font-weight:700}
+.cmp-pos{color:var(--up)}.cmp-neg{color:var(--down)}
+.cmp-note{color:var(--ink);font-size:15px;margin:8px 0}
+.cmp-err{color:var(--pos);font-weight:600;margin-top:10px}
+.cmp-ok{color:var(--down);font-weight:600;margin-top:10px}
+#cmp-chart{height:480px;width:100%}
+@media(max-width:768px){.cmp-slots{grid-template-columns:1fr}#cmp-chart{height:360px}
+.cmp-table th,.cmp-table td{padding:10px 8px}
+.cmp-table th:first-child,.cmp-table td:first-child{white-space:normal;min-width:112px;width:118px;max-width:126px;line-height:1.4}
+.cmp-sub{font-size:13px}}
+</style>
+<div class="wrap" id="job-compare-page">
+  <div class="page-head cmp-head">
+    <div>
+      <h1>回测对比 <button type="button" class="tip-trigger" data-tip="表格展示各任务自身完整回测区间指标（与各自结果页同源）；净值曲线把各任务对齐到共同重叠交易日并将起点归零，区间相同时曲线末值即表格总收益率。对比结果仅为历史数据计算，不构成投资建议。" aria-label="回测对比口径说明">?</button></h1>
+      <p>把不同参数、不同策略的回测结果放在一起看差异。</p>
+    </div>
+    <div class="cmp-actions">
+      <a class="btn btn-ghost" href="/saas/market-boards">市场看板</a>
+      <a class="btn btn-ghost" href="/saas/profile#records">我的回测记录</a>
+    </div>
+  </div>
+
+  <section class="card" aria-label="选择对比任务">
+    <h2>选择要对比的任务 <button type="button" class="tip-trigger" data-tip="可输入任务号或从下拉选择：包含本人已完成的正式回测与公开展示的经典策略任务。默认游客与内测会员最多同时对比 2 个，付费会员最多 4 个。" aria-label="任务选择规则">?</button></h2>
+    <div class="cmp-slots">
+      <div class="cmp-slot"><label for="cmp-in-0">任务 A</label><input id="cmp-in-0" class="cmp-in" list="cmp-jobs-dl" placeholder="如 83 或从下拉选择"></div>
+      <div class="cmp-slot"><label for="cmp-in-1">任务 B</label><input id="cmp-in-1" class="cmp-in" list="cmp-jobs-dl" placeholder="如 398 或从下拉选择"></div>
+      <div class="cmp-slot"><label for="cmp-in-2">任务 C（可选）</label><input id="cmp-in-2" class="cmp-in" list="cmp-jobs-dl" placeholder="付费会员可再加 1~2 个"></div>
+      <div class="cmp-slot"><label for="cmp-in-3">任务 D（可选）</label><input id="cmp-in-3" class="cmp-in" list="cmp-jobs-dl" placeholder="付费会员可再加 1~2 个"></div>
+    </div>
+    <datalist id="cmp-jobs-dl"></datalist>
+    <div class="cmp-actions">
+      <button type="button" class="btn" id="cmp-run">开始对比</button>
+      <button type="button" class="btn btn-ghost" id="cmp-demo">填入示例对比</button>
+      <button type="button" class="btn btn-ghost" id="cmp-copy" style="display:none">复制对比链接</button>
+    </div>
+    <div id="cmp-status" class="cmp-note" aria-live="polite">正在加载可选任务…</div>
+  </section>
+
+  <section class="card" id="cmp-upgrade" style="display:none;border-color:var(--lav)">
+    <h2>需要更多对比名额？</h2>
+    <div class="cmp-note" id="cmp-upgrade-msg">升级会员可同时对比更多回测任务。</div>
+    <a class="btn" href="/saas/membership?next=/saas/compare">查看会员权益</a>
+  </section>
+
+  <div id="cmp-result" style="display:none">
+    <div class="cmp-banner">
+      <span class="cmp-pill" id="cmp-range-pill">共同重叠区间</span>
+      <span id="cmp-overlap-info"></span>
+      <button type="button" class="tip-trigger" data-tip="每个任务的曲线值 = (1 + 当日累计收益) ÷ (1 + 重叠首日累计收益) − 1；上证指数曲线同样按重叠首日收盘价归一。区间完全一致时，曲线末值与表格「总收益率」一致；区间不同时，曲线末值对应下方「重叠区间策略收益」行。点数过多时等距抽样展示，首末日期保持不变。" aria-label="曲线归零与抽样口径">?</button>
+      <span class="cmp-pill" id="cmp-sampled-pill" style="display:none">曲线已等距抽样</span>
+    </div>
+
+    <section class="card" aria-label="完整区间指标对比">
+      <h2>各任务完整区间指标对比 <button type="button" class="tip-trigger" data-tip="每行紫色底为该指标表现最优的一列（回撤看绝对值更小、交易磨损看更低，其余看更高）。超额收益统一为策略总收益率减去同区间上证指数首末有效收盘价涨幅；下方标注「曲线区间/曲线口径」的三行为共同重叠段重算值，区间不同不等于上方完整区间指标。手机端可左右滑动表格查看其余任务列。" aria-label="指标表说明">?</button></h2>
+      <div class="cmp-scroll">
+        <table class="tbl cmp-table" id="cmp-table">
+          <thead id="cmp-thead"></thead>
+          <tbody id="cmp-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card" aria-label="净值走势对比图">
+      <h2>净值收益走势对比（共同重叠区间）</h2>
+      <div id="cmp-chart"></div>
+    </section>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/echarts.min.js"></script>
+<script>
+(function(){
+  'use strict';
+  var chart = null;
+  var showcaseOpts = [];
+  var METRICS = [
+    {key:'total_return', label:'总收益率', pct:true, higher:true},
+    {key:'excess_return', label:'超额收益（VS 上证指数）', pct:true, higher:true},
+    {key:'benchmark_return', label:'上证指数区间收益', pct:true, higher:null},
+    {key:'annual_return', label:'年化收益率', pct:true, higher:true},
+    {key:'max_drawdown', label:'最大回撤', pct:true, higher:false},
+    {key:'sharpe', label:'夏普比率', pct:false, higher:true},
+    {key:'sortino', label:'索提诺比率', pct:false, higher:true},
+    {key:'win_rate', label:'胜率', pct:true, higher:true},
+    {key:'profit_factor', label:'盈亏比', pct:false, higher:true},
+    {key:'total_trade_count', label:'交易笔数', pct:false, int:true, higher:null},
+    {key:'avg_holding_days', label:'平均持股天数（自然日）', pct:false, higher:null},
+    {key:'total_cost', label:'总交易磨损（元）', pct:false, higher:false, money:true}
+  ];
+  var COLORS = ['#6750A4', '#8B7FBE', '#B4761F', '#2F6F8F'];
+
+  function esc(s){
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+    });
+  }
+  function fmtVal(v, m){
+    if (v === null || v === undefined || isNaN(Number(v))) return '—';
+    var n = Number(v);
+    if (m.pct) return (n * 100).toFixed(2) + '%';
+    if (m.money) return n.toLocaleString('zh-CN', {maximumFractionDigits:0});
+    if (m.int) return String(Math.round(n));
+    return n.toFixed(2);
+  }
+  function signedCls(v){
+    if (v === null || v === undefined) return '';
+    return Number(v) >= 0 ? 'cmp-pos' : 'cmp-neg';
+  }
+  function parseJobId(v){
+    var m = String(v || '').trim().match(/^#?(\d+)/);
+    return m ? parseInt(m[1], 10) : NaN;
+  }
+  function setStatus(msg, ok){
+    var el = document.getElementById('cmp-status');
+    el.textContent = msg;
+    el.className = ok === true ? 'cmp-ok' : (ok === false ? 'cmp-err' : 'cmp-note');
+  }
+
+  function addOptions(){
+    var dl = document.getElementById('cmp-jobs-dl');
+    dl.innerHTML = '';
+    var seen = {};
+    var all = [];
+    // 我的任务在前
+    for (var i = 0; i < showcaseOpts.length; i++) all.push(showcaseOpts[i]);
+    all.sort(function(a, b){ return a.sortKey - b.sortKey; });
+    for (var j = 0; j < all.length; j++){
+      var o = all[j];
+      if (seen[o.id]) continue;
+      seen[o.id] = true;
+      var opt = document.createElement('option');
+      opt.value = String(o.id);
+      opt.label = o.label;
+      opt.textContent = o.label;
+      dl.appendChild(opt);
+    }
+  }
+
+  function loadCandidates(){
+    var myP = fetch('/api/results?page_size=100&sort=created_at', {credentials:'same-origin'})
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        if (!d || !d.ok || !Array.isArray(d.items)) return [];
+        return d.items.filter(function(x){ return x.status === 'completed'; }).map(function(x){
+          return {id:x.job_id, sortKey:0, label:'#' + x.job_id + '（我的）' + (x.strategy_name || '') + ' ' + (x.date_start || '') + '~' + (x.date_end || '')};
+        });
+      }).catch(function(e){ /* 未登录游客无个人记录接口权限，仅展示经典策略候选 */ return []; });
+    var scP = fetch('/api/saas/showcase')
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        var items = (d && (d.items || d.showcase)) || [];
+        return items.filter(function(x){ return x.job_id; }).map(function(x){
+          return {id:x.job_id, sortKey:1, label:'#' + x.job_id + '（经典）' + (x.name || x.strategy_name || '')};
+        });
+      }).catch(function(e){ /* 网络临时失败时仍支持手工输入任务号 */ return []; });
+    Promise.all([myP, scP]).then(function(rs){
+      showcaseOpts = rs[0].concat(rs[1]);
+      addOptions();
+      setStatus('已加载 ' + showcaseOpts.length + ' 个候选任务；也可直接输入其他任务号。', null);
+      var q = new URLSearchParams(location.search).get('jobs');
+      if (q){
+        var ids = q.split(',').slice(0, 4);
+        for (var i = 0; i < ids.length; i++){
+          var inp = document.getElementById('cmp-in-' + i);
+          if (inp) inp.value = ids[i].trim();
+        }
+        runCompare();
+      }
+    });
+  }
+
+  function renderResult(d){
+    document.getElementById('cmp-result').style.display = '';
+    document.getElementById('cmp-upgrade').style.display = 'none';
+    document.getElementById('cmp-copy').style.display = '';
+    document.getElementById('cmp-range-pill').textContent = '共同重叠区间：' + d.overlap_start + ' ~ ' + d.overlap_end;
+    document.getElementById('cmp-overlap-info').textContent = d.common_points + ' 个共同交易日';
+    document.getElementById('cmp-sampled-pill').style.display = d.sampled ? '' : 'none';
+
+    var head = '<tr><th>指标</th>';
+    for (var i = 0; i < d.jobs.length; i++){
+      var j = d.jobs[i];
+      head += '<th><a class="cmp-name-link" href="/saas/jobs/' + j.job_id + '" target="_blank" rel="noopener">' + esc(j.strategy_name) + '</a>' +
+        '<span class="cmp-sub">#' + j.job_id + ' · ' + esc(j.date_start) + ' ~ ' + esc(j.date_end) + '</span>' +
+        '<span class="cmp-sub">股票数：' + (j.symbol_count != null ? esc(j.symbol_count) + ' 只' : '全 A 股') + '</span></th>';
+    }
+    head += '</tr>';
+    document.getElementById('cmp-thead').innerHTML = head;
+
+    var html = '';
+    for (var mIdx = 0; mIdx < METRICS.length; mIdx++){
+      var m = METRICS[mIdx];
+      var vals = d.jobs.map(function(jb){ return jb.metrics[m.key]; });
+      var bestIdx = -1, bestVal = null;
+      if (m.higher !== null){
+        // 注意：最大回撤本身存负数（如 -0.06），值越大（越接近 0）代表回撤越小；total_cost 反向在下方单独处理
+        for (var k = 0; k < vals.length; k++){
+          if (vals[k] === null || vals[k] === undefined) continue;
+          var v = m.key === 'total_cost' ? -Number(vals[k]) : Number(vals[k]);
+          if (bestVal === null || v > bestVal) { bestVal = v; bestIdx = k; }
+        }
+        var nonNull = vals.filter(function(v){ return v !== null && v !== undefined; }).map(Number);
+        if (nonNull.length < 2 || Math.min.apply(null, nonNull) === Math.max.apply(null, nonNull)) bestIdx = -1;
+      }
+      html += '<tr><td>' + esc(m.label) + '</td>';
+      for (var c = 0; c < vals.length; c++){
+        var val = vals[c];
+        var cls = (m.key === 'max_drawdown' || m.key === 'total_cost') ? '' : signedCls(val);
+        html += '<td class="' + (c === bestIdx ? 'cmp-best ' : '') + cls + '">' + fmtVal(val, m) + '</td>';
+      }
+      html += '</tr>';
+    }
+    // 重叠区间行（曲线口径，显式命名避免与完整区间总收益混淆）
+    var bEnd = d.benchmark && d.benchmark.points.length ? d.benchmark.points[d.benchmark.points.length - 1] : null;
+    html += '<tr><td>重叠区间收益（曲线区间）</td>' + d.jobs.map(function(jb){
+      return '<td class="' + signedCls(jb.overlap_return) + '">' + fmtVal(jb.overlap_return, {pct:true}) + '</td>';
+    }).join('') + '</tr>';
+    html += '<tr><td>重叠区间基准（曲线区间）</td>' + d.jobs.map(function(){
+      return '<td>' + (bEnd !== null ? fmtVal(bEnd, {pct:true}) : '—') + '</td>';
+    }).join('') + '</tr>';
+    if (bEnd !== null){
+      html += '<tr><td>重叠区间超额（曲线口径）</td>' + d.jobs.map(function(jb){
+        var ex = jb.overlap_return - bEnd;
+        return '<td class="' + signedCls(ex) + '">' + fmtVal(ex, {pct:true}) + '</td>';
+      }).join('') + '</tr>';
+    }
+    document.getElementById('cmp-tbody').innerHTML = html;
+
+    var series = d.jobs.map(function(jb, idx){
+      return {
+        name: '#' + jb.job_id + ' ' + jb.strategy_name,
+        type: 'line', showSymbol: false, connectNulls: true,
+        data: jb.curve.map(function(v){ return Number((v * 100).toFixed(4)); }),
+        lineStyle: {width: 2.4, color: COLORS[idx % COLORS.length]},
+        itemStyle: {color: COLORS[idx % COLORS.length]}
+      };
+    });
+    if (d.benchmark){
+      series.push({
+        name: d.benchmark.name + '（重叠区间）', type: 'line', showSymbol: false, connectNulls: true,
+        data: d.benchmark.points.map(function(v){ return Number((v * 100).toFixed(4)); }),
+        lineStyle: {width: 1.8, type: 'dashed', color: '#8B7FBE'},
+        itemStyle: {color: '#8B7FBE'}
+      });
+    }
+    if (!chart) chart = echarts.init(document.getElementById('cmp-chart'));
+    chart.setOption({
+      animation: false,
+      tooltip: {trigger: 'axis', valueFormatter: function(v){ return v == null ? '—' : Number(v).toFixed(2) + '%'; }},
+      legend: {top: 0, type: 'scroll', textStyle: {color: '#241F2E'}},
+      grid: {left: 56, right: 24, top: 48, bottom: 64},
+      xAxis: {type: 'category', data: d.dates, axisLabel: {color: '#6F6879'}},
+      yAxis: {type: 'value', name: '区间收益率(%)', scale: true, axisLabel: {formatter: '{value}%', color: '#6F6879'}, splitLine: {lineStyle: {color: '#E4DFEE'}}},
+      dataZoom: [{type: 'inside'}, {type: 'slider', height: 18, bottom: 12}],
+      series: series
+    }, true);
+    var url = new URL(location.href);
+    url.searchParams.set('jobs', d.jobs.map(function(jb){ return jb.job_id; }).join(','));
+    try { window.history.replaceState({}, '', url.toString()); } catch (e) { /* 隐私模式禁改历史时静默跳过 */ }
+  }
+
+  function runCompare(){
+    var ids = [];
+    for (var i = 0; i < 4; i++){
+      var raw = document.getElementById('cmp-in-' + i).value.trim();
+      if (!raw) continue;
+      var id = parseJobId(raw);
+      if (!id){ setStatus('任务输入「' + raw + '」无法识别，请输入数字任务号', false); return; }
+      if (ids.indexOf(id) === -1) ids.push(id);
+    }
+    if (ids.length < 2){ setStatus('请至少选择 2 个不同的任务进行对比', false); return; }
+    setStatus('正在拉取 ' + ids.length + ' 个任务并计算对比…', null);
+    fetch('/api/saas/compare?jobs=' + encodeURIComponent(ids.join(',')), {credentials:'same-origin'})
+      .then(function(r){ return r.json().then(function(d){ return {code:r.status, d:d}; }); })
+      .then(function(res){
+        var d = res.d;
+        if (!d.ok){
+          document.getElementById('cmp-result').style.display = 'none';
+          if (d.code === 'compare_limit_exceeded'){
+            document.getElementById('cmp-upgrade').style.display = '';
+            document.getElementById('cmp-upgrade-msg').textContent = d.error || '';
+          } else {
+            document.getElementById('cmp-upgrade').style.display = 'none';
+          }
+          setStatus(d.error || '对比失败', false);
+          return;
+        }
+        setStatus('对比完成：已对齐 ' + d.jobs.length + ' 个任务的共同区间。', true);
+        renderResult(d);
+      })
+      .catch(function(e){ setStatus('网络请求失败：' + e.message + '，请稍后重试', false); });
+  }
+
+  document.getElementById('cmp-run').addEventListener('click', runCompare);
+  document.getElementById('cmp-demo').addEventListener('click', function(){
+    var chosen = showcaseOpts.slice(0, 2);
+    if (chosen.length < 2){ setStatus('示例候选尚未加载完成，请稍候再试', false); return; }
+    document.getElementById('cmp-in-0').value = String(chosen[0].id);
+    document.getElementById('cmp-in-1').value = String(chosen[1].id);
+    runCompare();
+  });
+  document.getElementById('cmp-copy').addEventListener('click', function(){
+    var url = location.href;
+    if (navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(url).then(function(){ setStatus('对比链接已复制到剪贴板', true); }, function(e){
+        // 剪贴板权限被拒时退化为提示手动复制地址栏
+        setStatus('复制未授权，请直接复制浏览器地址栏链接', false);
+      });
+    }
+  });
+  window.addEventListener('resize', function(){ if (chart) chart.resize(); });
+  loadCandidates();
+})();
+</script>
+{% endblock %}

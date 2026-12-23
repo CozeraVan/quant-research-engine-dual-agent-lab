@@ -506,6 +506,7 @@ CREATE TABLE IF NOT EXISTS tier_policies (
     max_days         INT NOT NULL DEFAULT 0,
     max_factor_fields INT NOT NULL DEFAULT 20,
     max_factor_tables INT NOT NULL DEFAULT 3,
+    max_compare_jobs  INT NOT NULL DEFAULT 0,
     updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 -- 老库自愈（应用启动时也会幂等执行同样的 ALTER）
@@ -514,6 +515,7 @@ ALTER TABLE tier_policies ADD COLUMN IF NOT EXISTS max_factor_tables INT NOT NUL
 -- CR-2026-10-04 模块二：信号扫描开关与 watch 上限（须在 tier_policies 建表之后）
 ALTER TABLE tier_policies ADD COLUMN IF NOT EXISTS scan_enabled BOOL NOT NULL DEFAULT true;
 ALTER TABLE tier_policies ADD COLUMN IF NOT EXISTS max_watches INT NOT NULL DEFAULT 20;
+ALTER TABLE tier_policies ADD COLUMN IF NOT EXISTS max_compare_jobs INT NOT NULL DEFAULT 0;
 INSERT INTO tier_policies (tier, daily_full_limit, max_codes, max_days, max_factor_fields, max_factor_tables) VALUES
     ('guest',  1, 1, 1826, 3, 3),
     ('member', 10, 10, 3653, 3, 3),
@@ -931,4 +933,19 @@ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='aguhuice') THEN
     GRANT SELECT,INSERT,UPDATE,DELETE ON smoke_reviews TO aguhuice;
   END IF;
+END $$;
+
+-- CR-2026-12-23 市场看板轻量快照（本机日更后推送，公网只读；无敏感数据）
+CREATE TABLE IF NOT EXISTS market_board_snapshots (
+    board         TEXT PRIMARY KEY,
+    source_date   TEXT NOT NULL,
+    payload       JSONB NOT NULL,
+    pushed_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'aguhuice') THEN
+        GRANT SELECT, INSERT, UPDATE ON market_board_snapshots TO aguhuice;
+        GRANT SELECT ON tier_policies TO aguhuice;
+    END IF;
 END $$;
