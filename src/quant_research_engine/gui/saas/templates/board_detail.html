@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% block title %}{% if item %}{{ item.item_key }}{% else %}板块详情未找到{% endif %} · 板块详情{% endblock %}
+{% block description %}{% if item %}{{ item.item_key }}板块/概念池成分股明细：成员代码、名称、收盘价与近 3/20/50 日区间收益和量比变化。{% else %}查看 A 股行业与概念板块成分股明细。{% endif %}{% endblock %}
+{% block body %}
+<style>
+.bd-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.bd-head h1{margin:0;font-size:24px}
+.bd-kind{font-weight:600;color:var(--ink);margin-left:8px;font-size:15px}
+.bd-meta{display:flex;gap:0;flex-wrap:wrap;border-top:2px solid var(--ink);border-bottom:1px solid var(--line);padding:11px 0;margin-bottom:16px;color:var(--ink)}
+.bd-kv{padding:0 18px;border-left:1px solid var(--line);font-size:15px}
+.bd-kv:first-child{border-left:none;padding-left:0}
+.bd-kv b{font-weight:600;font-variant-numeric:tabular-nums;margin-left:6px}
+.bd-toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.bd-filter{width:220px;max-width:100%;padding:6px 12px;border:1px solid var(--line);border-radius:6px}
+.bd-status{font-size:15px;color:var(--ink);font-variant-numeric:tabular-nums}
+.bd-scroll{max-height:640px;overflow:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:6px}
+.bd-table th{position:sticky;top:0;background:var(--panel);z-index:1;border-bottom:2px solid var(--line);white-space:nowrap}
+.bd-table td{white-space:nowrap;font-variant-numeric:tabular-nums}
+.bd-table th.num,.bd-table td.num{text-align:right}
+.bd-pos{color:var(--up)}.bd-neg{color:var(--down)}
+.bd-code{font-family:ui-monospace,Consolas,monospace;color:var(--ink)}
+.bd-note{font-size:15.5px;color:var(--ink);line-height:1.7}
+@media(max-width:600px){.bd-head h1{font-size:20px}.bd-kv{border-left:none;padding:4px 12px 4px 0}.bd-filter{width:100%}}
+</style>
+<div class="wrap" id="board-detail-page">
+  <div class="bd-head">
+    <div>
+      <h1>{{ item.item_key if item else '板块详情' }}</h1>
+      {% if item %}<span class="bd-kind">{{ '行业板块' if item.item_type == 'industry' else '概念板块池' }}</span>{% endif %}
+    </div>
+    <div class="row" style="flex-wrap:nowrap;gap:8px">
+      <a class="btn btn-ghost" href="/saas/market-boards">返回市场看板</a>
+      <a class="btn btn-ghost" href="/saas/factors">指标速查库</a>
+    </div>
+  </div>
+
+  {% if item %}
+  {% set d = item.data %}
+  {% set s = d.summary or {} %}
+  <div class="bd-meta">
+    <span class="bd-kv">成员数据日<b>{{ item.trade_date }}</b></span>
+    <span class="bd-kv">成分股数<b>{{ s.count if s.count is not none else '—' }}</b></span>
+    <span class="bd-kv">近 3 日上涨家数<b>{{ s.pos_ret_3 if s.pos_ret_3 is not none else '—' }}</b></span>
+    <span class="bd-kv">近 3 日平均收益<b class="{{ 'bd-pos' if s.mean_ret_3 and s.mean_ret_3 > 0 else 'bd-neg' if s.mean_ret_3 and s.mean_ret_3 < 0 else '' }}">{{ '%+.2f%%'|format(s.mean_ret_3 * 100) if s.mean_ret_3 is not none else '—' }}</b></span>
+    <span class="bd-kv">近 20 日平均收益<b class="{{ 'bd-pos' if s.mean_ret_20 and s.mean_ret_20 > 0 else 'bd-neg' if s.mean_ret_20 and s.mean_ret_20 < 0 else '' }}">{{ '%+.2f%%'|format(s.mean_ret_20 * 100) if s.mean_ret_20 is not none else '—' }}</b></span>
+    <span class="bd-kv"><button type="button" class="tip-trigger" data-tip="收盘价为原始未复权收盘价；区间收益 ret_w = 复权收盘价(close×adj_factor)(T) / (T−w) − 1；量比变化 vol_chg_20 = 近 20 日均量 ÷ 近 50 日均量 − 1。{% if item.item_type == 'pool' %}概念池成员取自 cluster.company_tags 当前标签快照，历史回看存在成分前视偏差。{% else %}行业成员按 reference.stock_basic.industry 静态行业分类划分。{% endif %}历史数据不构成投资建议。" aria-label="板块成分指标口径说明">?</button></span>
+  </div>
+
+  <section class="card">
+    <div class="bd-toolbar">
+      <input type="text" id="bd-filter" class="bd-filter" placeholder="筛选股票代码或名称…" aria-label="筛选成分股">
+      <button type="button" class="btn btn-ghost" id="bd-copy" style="padding:6px 16px">复制全部代码</button>
+      <span class="bd-status" id="bd-status">共 {{ (d.members or [])|length }} 只成分股</span>
+    </div>
+    <div class="bd-scroll">
+      <table class="tbl bd-table" id="bd-table">
+        <thead><tr><th>代码</th><th>名称</th><th class="num">收盘价(元)</th><th class="num">近3日收益</th><th class="num">近20日收益</th><th class="num">近50日收益</th><th class="num">20日量比变化</th></tr></thead>
+        <tbody id="bd-tbody">
+          {% for m in (d.members or []) %}
+          <tr data-search="{{ (m.ts_code ~ ' ' ~ (m.name or ''))|lower }}">
+            <td class="bd-code">{{ m.ts_code }}</td>
+            <td>{{ m.name or '—' }}</td>
+            <td class="num">{{ '%.2f'|format(m.close) if m.close is not none else '—' }}</td>
+            <td class="num {{ 'bd-pos' if m.ret_3 and m.ret_3 > 0 else 'bd-neg' if m.ret_3 and m.ret_3 < 0 else '' }}">{{ '%+.2f%%'|format(m.ret_3 * 100) if m.ret_3 is not none else '—' }}</td>
+            <td class="num {{ 'bd-pos' if m.ret_20 and m.ret_20 > 0 else 'bd-neg' if m.ret_20 and m.ret_20 < 0 else '' }}">{{ '%+.2f%%'|format(m.ret_20 * 100) if m.ret_20 is not none else '—' }}</td>
+            <td class="num {{ 'bd-pos' if m.ret_50 and m.ret_50 > 0 else 'bd-neg' if m.ret_50 and m.ret_50 < 0 else '' }}">{{ '%+.2f%%'|format(m.ret_50 * 100) if m.ret_50 is not none else '—' }}</td>
+            <td class="num">{{ '%+.2f%%'|format(m.vol_chg_20 * 100) if m.vol_chg_20 is not none else '—' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% else %}
+  <section class="card">
+    <h2>暂未找到该板块详情</h2>
+    <p class="bd-note">{{ error_msg }}</p>
+    <a class="btn btn-primary" href="/saas/market-boards">返回市场看板</a>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function(){
+  'use strict';
+  var filter = document.getElementById('bd-filter');
+  if (!filter) return;
+  var rows = Array.prototype.slice.call(document.querySelectorAll('#bd-tbody tr[data-search]'));
+  var status = document.getElementById('bd-status');
+  filter.addEventListener('input', function(){
+    var q = filter.value.trim().toLowerCase();
+    var n = 0;
+    rows.forEach(function(r){
+      var show = !q || r.getAttribute('data-search').indexOf(q) !== -1;
+      r.style.display = show ? '' : 'none';
+      if (show) n++;
+    });
+    status.textContent = '显示 ' + n + ' / 共 ' + rows.length + ' 只成分股';
+  });
+  document.getElementById('bd-copy').addEventListener('click', function(){
+    var codes = rows.map(function(r){ return r.querySelector('.bd-code').textContent.trim(); });
+    var btn = this;
+    function done(){
+      btn.textContent = '已复制 ' + codes.length + ' 个代码';
+      setTimeout(function(){ btn.textContent = '复制全部代码'; }, 2000);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(codes.join(',')).then(done, function(){ status.textContent = '复制未授权，请直接框选表格复制'; });
+    } else {
+      status.textContent = '当前浏览器不支持一键复制，请手动框选复制';
+    }
+  });
+})();
+</script>
+{% endblock %}

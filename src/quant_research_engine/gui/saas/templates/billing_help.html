@@ -1,0 +1,268 @@
+{% extends "base.html" %}
+{% block title %}RC 算力与付费规则说明 · 会员、单次权益、订单与退款口径{% endblock %}
+{% block description %}A股回测台 RC 算力资源当量计算公式、实时试算器、套餐配额、9.9 元单次全期全量权益核销与恢复、续费升降档、人工收款核对、订单状态与退款规则完整说明。{% endblock %}
+{% block body %}
+<style>
+.bh-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.bh-head h1{margin:0}
+.bh-banner{border-top:2px solid var(--lav);border-bottom:1px solid var(--line);background:var(--tint);padding:12px 16px;color:var(--ink);margin-bottom:16px;font-size:15.5px;line-height:1.65}
+.bh-banner b{font-weight:700}
+.bh-toc{display:flex;gap:8px 22px;flex-wrap:wrap;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.bh-toc a{font-size:15px;color:var(--lav)}
+.bh-sec{margin-bottom:16px}
+.bh-table td:first-child{font-weight:600;color:var(--ink)}
+.bh-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.bh-formula{font-family:ui-monospace,Consolas,monospace;font-size:15px;color:var(--ink);background:var(--tint);padding:12px 14px;border:1px solid var(--line);border-radius:6px;white-space:pre-wrap;word-break:break-word;margin:10px 0}
+.bh-calc{border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin-top:12px}
+.bh-calc-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.bh-field label{display:block;font-weight:600;color:var(--ink);font-size:14.5px;margin-bottom:5px}
+.bh-field input{width:100%;padding:7px 10px;border:1px solid var(--line);border-radius:6px}
+.bh-out{display:flex;gap:20px;flex-wrap:wrap;margin-top:12px;padding-top:10px;border-top:1px solid var(--line);color:var(--ink);font-variant-numeric:tabular-nums}
+.bh-out .big{font-size:22px;font-weight:700;color:var(--lav-deep)}
+.bh-ok{display:inline-block;font-weight:600;color:var(--down)}
+.bh-warn{display:inline-block;font-weight:600;color:#8A5A00}
+.bh-btnrow{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.bh-num{font-variant-numeric:tabular-nums}
+@media(max-width:860px){.bh-calc-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.bh-calc-grid{grid-template-columns:1fr 1fr}.bh-head h1{font-size:23px}}
+</style>
+<div class="wrap" id="billing-help-page">
+  <div class="bh-head">
+    <h1>RC 算力与付费规则说明 <button type="button" class="tip-trigger" data-tip="本页所有价格、支付时限、随机股票上限与配额值直接读取服务端商品表与运行时角色策略（与会员中心、下单校验同源）；后续规则调整以本页展示与会员中心实时显示共同核对。" aria-label="说明页数值来源">?</button></h1>
+    <div class="bh-btnrow">
+      <a class="btn btn-primary" href="/saas/membership">会员中心（查我的订单/余额）</a>
+      <a class="btn btn-ghost" href="/saas/help">使用说明</a>
+    </div>
+  </div>
+
+  <div class="bh-banner">
+    <b>当前计费阶段速览：</b>页面上的 <b>RC（算力资源当量）</b> 目前处于只读测量与模拟预估阶段，所有 RC 数字均标注「模拟未扣费」，<b>不会扣除 RC 余额，也不会产生额外费用</b>。当前真正决定你能回测多少、买什么权益的是下方的<b>次数/范围配额与 9.9 元单次权益</b>。
+    <div style="margin-top:6px">当前环境下单开关：{{ '已开放' if access.enabled else '未开放（付费内测灰度中，会员页按钮会显示尚未开放）' }}；微信 Native 商户渠道：{{ '已配置' if access.native_configured else '未配置' }}；人工收款渠道：{{ '已开启' if access.manual_enabled else '未开启' }}{{ '' if access.manual_qr_configured else '（收款码未配置时人工下单会明确拒绝）' }}。</div>
+  </div>
+
+  <nav class="bh-toc" aria-label="说明栏目快速跳转">
+    <a href="#rc-formula">1. RC 是什么与试算</a>
+    <a href="#rc-display">2. 各阶段 RC 标签</a>
+    <a href="#plans-single">3. 套餐配额与 9.9 单次</a>
+    <a href="#renew">4. 续费与升降档</a>
+    <a href="#pay-flow">5. 下单与收款核对</a>
+    <a href="#status-refund">6. 订单状态与退款</a>
+    <a href="#faq">7. 常见自查问题</a>
+  </nav>
+
+  <section class="card bh-sec" id="rc-formula">
+    <h2>1. RC 是什么、怎么算 <span class="bh-ok">当前只展示不扣费</span></h2>
+    <table class="tbl bh-table">
+      <thead><tr><th style="width:160px">项目</th><th>口径说明</th></tr></thead>
+      <tbody>
+        <tr><td>RC 的定义</td><td>RC 是衡量一次回测占用计算机资源的「算力点」，不是大模型 Token，与策略赚不赚钱无关。基准单位 <b>1 SFU = 1,000,000 RC</b>，代表数据库历史中位全市场全期任务的资源消耗。</td></tr>
+        <tr><td>基准分母 S_ref</td><td><code>{{ s_ref }}</code>：来自数据库 142 个全市场全期历史任务的 S 中位数（中间两项为 8203.908 与 8207.642）。因历史表未逐任务保存内存峰值与磁盘读取，历史 M/IO 采用已披露的三锚点平滑插值与区间估算校准，属于透明可复核的估算锚点；新引擎提速后完成同样的回测通常只需零点几个 SFU，这是正常现象。</td></tr>
+        <tr><td>四个实测原始量</td><td><b>T</b>＝子进程实际执行秒数（不含排队等待与云端上传耗时）；<b>M</b>＝任务进程 RSS 峰值内存 GB（以 6 GB 为基准放大时间权重，吃内存越多权重越大）；<b>IO</b>＝进程树物理磁盘读取 GB（每 GB 折 5 个等价资源秒）；<b>TR</b>＝成交笔数（每 1,000 笔折 1 个等价资源秒，终态由服务端按真实成交笔数覆盖）。</td></tr>
+        <tr><td>取值与舍入规则</td><td>输入为负数按 0 处理；先把 S 按比例折算成 RC 后四舍五入到最接近的 100（公式写法为 floor((原始RC+50)/100)×100），并设<b>最低 {{ rc_min }} RC</b> 下限。定价版本标识 <code>{{ rc_version }}</code>，所有 RC 都由服务端按原始指标重算，不采信客户端上传的 RC 数字。</td></tr>
+      </tbody>
+    </table>
+    <div class="bh-formula">S = T × max(1, M ÷ 6) + 5 × IO + 0.001 × TR
+RC = max({{ rc_min }}, floor((1,000,000 × S ÷ {{ s_ref }} + 50) ÷ 100) × 100)</div>
+
+    <div class="bh-calc" aria-label="RC 公式试算器">
+      <div class="bh-btnrow" style="justify-content:space-between;margin-bottom:10px">
+        <b>动手核对：输入四个原始量实时复算 RC</b>
+        <div class="bh-btnrow">
+          <button type="button" class="btn-sm" id="rc-demo-mid">填历史中位示例</button>
+          <button type="button" class="btn-sm" id="rc-demo-full">填当前典型全量示例</button>
+        </div>
+      </div>
+      <div class="bh-calc-grid">
+        <div class="bh-field"><label for="rc-t">实际计算时间 T（秒）</label><input type="number" id="rc-t" min="0" step="0.1" value="825.9"></div>
+        <div class="bh-field"><label for="rc-m">峰值内存 M（GB）</label><input type="number" id="rc-m" min="0" step="0.1" value="6.38"></div>
+        <div class="bh-field"><label for="rc-io">磁盘读取 IO（GB）</label><input type="number" id="rc-io" min="0" step="0.1" value="40"></div>
+        <div class="bh-field"><label for="rc-tr">成交笔数 TR（笔）</label><input type="number" id="rc-tr" min="0" step="1" value="113672"></div>
+      </div>
+      <div class="bh-out">
+        <span>等效资源 S：<b id="rc-s">—</b></span>
+        <span>折合 SFU：<b id="rc-sfu">—</b></span>
+        <span>计算 RC：<span class="big" id="rc-out">—</span></span>
+        <span id="rc-floor-note"></span>
+      </div>
+    </div>
+  </section>
+
+  <section class="card bh-sec" id="rc-display">
+    <h2>2. 在页面哪里看 RC、各标签什么意思</h2>
+    <div class="bh-scroll"><table class="tbl bh-table">
+      <thead><tr><th style="width:160px">阶段</th><th style="width:290px">页面上你看到的字样</th><th>数值怎么来的、该怎么看</th></tr></thead>
+      <tbody>
+        <tr><td>提交前 / 全量确认前</td><td><span class="badge queued">预估·模拟未扣费</span></td><td>位于新建策略运行卡与冒烟通过后的全量确认卡。按股票数与天数占比 w = (股票数/5201)×(天数/6507) 模型折算（30s 启动开销 + 795.92s×w 计算时间、成交笔数与内存 IO 同步缩放），显示中位预估与宽区间以及折合历史基准倍数；未指定具体股票数时默认按 5,201 只估算。只作资源预期参考。</td></tr>
+        <tr><td>任务运行中</td><td>当前暂估 X RC（实时暂估·模拟未扣费）</td><td>位于本人任务/结果页资源消耗卡。下方四个小卡分别显示「已运行CPU时间（秒）/ 峰值内存（MB）/ 磁盘读取（GB）/ 成交笔数」，其中 CPU 时间、峰值内存与磁盘读取来自实时采样，成交笔数在终态前为暂估值。</td></tr>
+        <tr><td>任务完成后</td><td>本次消耗 X RC（最终实测·模拟未扣费）</td><td>任务终态后由服务端以实测四项指标重算并锁定为终值；一旦进入终态，迟到的旧心跳快照不会把终值覆盖回去。</td></tr>
+        <tr><td>异常中断</td><td>估算消耗 X RC（异常中断·不计入扣费）</td><td>任务 Worker 异常失联等情况下的估算提示；平台或基础设施故障导致的失败在未来正式计费规则中也由平台承担、不向用户重复计费（当前本就未扣费）。</td></tr>
+        <tr><td>谁能看到明细</td><td>仅本人与管理员</td><td>单次任务的四项机器消耗数值只对任务所有者本人（或管理员）接口返回；他人账号、公开经典策略访客和只读分享链接默认不展示机器资源明细。</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section class="card bh-sec" id="plans-single">
+    <h2>3. 当前生效的套餐配额与 9.9 元单次商品</h2>
+    <h3 style="margin-top:4px">各角色当前生效的配额（与 9090 策略表运行时读取同源）</h3>
+    <div class="bh-scroll"><table class="tbl bh-table">
+      <thead><tr><th>角色</th><th class="num">标的数上限</th><th class="num">区间天数上限</th><th class="num">单策略因子字段上限</th><th class="num">因子表数上限</th><th class="num">全量次数额度值</th><th class="num">净值跟踪槽位</th><th class="num">回测对比数</th></tr></thead>
+      <tbody>
+        {% for t in tiers %}
+        <tr>
+          <td>{{ t.label }}</td>
+          <td class="num bh-num">{{ '不限' if t.max_codes == 0 else t.max_codes }}</td>
+          <td class="num bh-num">{{ '不限' if t.max_days == 0 else t.max_days }}</td>
+          <td class="num bh-num">{{ '不限' if t.max_factor_fields == 0 else t.max_factor_fields }}</td>
+          <td class="num bh-num">{{ '不限' if t.max_factor_tables == 0 else t.max_factor_tables }}</td>
+          <td class="num bh-num">{{ '不限' if t.daily_full_limit == 0 else t.daily_full_limit }}</td>
+          <td class="num bh-num">{{ t.max_nav_trackings }}</td>
+          <td class="num bh-num">{{ t.max_compare_jobs }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table></div>
+    <p style="font-size:15px;color:var(--ink);margin:10px 0 16px">说明：表中「0 显示为不限」来自策略配置约定；净值跟踪槽位的 0 表示该角色无槽位而非不限。各项周期配额与本人实时已用/剩余请以<a class="inl" href="/saas/membership">会员中心「当前权益」</a>显示为准；权限限制对 NL、YAML、向导三入口同时生效，不能靠自然语言指定股票数绕过。</p>
+
+    <h3>商品目录与 9.9 元单次全期全量权益细则</h3>
+    <table class="tbl bh-table">
+      <thead><tr><th style="width:160px">商品</th><th>价格与时长</th><th>权益形态</th></tr></thead>
+      <tbody>
+        {% for p in products %}
+        <tr><td>{{ p.name }}</td><td><b>{{ p.price_yuan }} 元</b>{% if p.days > 0 %}（{{ p.days }} 天）{% else %} / 单次{% endif %}</td>
+          <td>{% if p.sku == 'single_full' %}发放 1 张独立的单次全期全量回测权益，不按 30 天周期过期，不参与 SU 扣次评估。{% else %}开通对应会员档位 {{ p.days }} 天（按 30 天周期，非自然月），档位权益见会员中心。{% endif %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <div class="bh-scroll" style="margin-top:12px"><table class="tbl bh-table">
+      <thead><tr><th style="width:160px">9.9 单次核对项</th><th>代码实际规则（请付费用户重点核对）</th></tr></thead>
+      <tbody>
+        <tr><td>什么时候才消耗这张券</td><td>仅对正式全量回测（kind=full）生效，并且<b>只有当你本次回测超出角色的股票数/区间天数范围限制，或超出本周期全量次数配额</b>时，系统才会自动按「创建最早的一张可用单次权益」抵扣一次（订单池标记 quota_pool=single）。<b>配额范围内的普通小回测不会动它，冒烟回测也不会消耗它。</b></td></tr>
+        <tr><td>豁免什么 / 不豁免什么</td><td><b>豁免</b>：单次回测的标的股票数上限、区间天数上限，以及周期全量次数上限。<b>不豁免（仍硬性拦截）</b>：① 随机抽取股票数硬上限为 <b>{{ max_random }} 只</b>（随机模式参数只能 1~{{ max_random }}）；② 开始日期必须不晚于结束日期；③ 策略引用的<b>因子字段数与因子表数上限</b>（在抵扣单次券之前就会先按你的角色上限做 400 拦截，想要 5/8/20 个因子字段需对应会员档位）；④ 风控/冒烟确认等流程规则。</td></tr>
+        <tr><td>什么时候核销</td><td>在<b>正式任务创建成功的同一个数据库事务内</b>立即置为已核销（consumed）并绑定该 job_id，所以哪怕任务还在排队，会员中心「单次回测剩余」也会立刻减 1（这是锁定防超用的正常行为，不是丢失）。</td></tr>
+        <tr><td>失败能否退回</td><td>当该单次券绑定的任务最终状态为<b>失败（failed）、已取消（canceled）或已过期（expired）</b>时，会员中心对应订单会出现「<b>恢复回测权益</b>」按钮，点击后权益恢复为可用状态（恢复接口幂等）；已正常完成（completed）的任务不支持恢复重跑。</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section class="card bh-sec" id="renew">
+    <h2>4. 会员续费、升降档与到期</h2>
+    <table class="tbl bh-table">
+      <thead><tr><th style="width:180px">场景</th><th>到期日与等级怎么变化（履约函数真实逻辑）</th></tr></thead>
+      <tbody>
+        <tr><td>同档位续费（未到期）</td><td>在现有到期日基础上顺延 30 天；若已经过期则从本次履约时刻起算 30 天。首次付费起算标识（member_since）在连续付费时保留。</td></tr>
+        <tr><td>高档会员未到期时买低档</td><td><b>拒绝覆盖</b>（等级排名：初级 starter 2 &lt; 高级 advanced 3 &lt; 钻石 diamond 4），系统返回「当前高档会员尚未到期，不能购买低档会员覆盖」，不会用低档吞掉你剩余的高档权益。</td></tr>
+        <tr><td>低档会员未到期时买高档</td><td>立即切换为更高档位，并从<b>本次履约时刻起新算 30 天</b>。请注意：旧低档剩余的未用天数<b>不叠加、不折现</b>到新高档到期日（代码按 same_tier=false 从当前时间重新加 30 天），打算买高档建议低档快到期再买。</td></tr>
+        <tr><td>自然到期</td><td>会员到期后系统自动按内测会员（member）权限生效；历史已完成的回测结果仍按原归属规则保留查看。</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card bh-sec" id="pay-flow">
+    <h2>5. 下单条件、支付时限与人工收款核对</h2>
+    <table class="tbl bh-table">
+      <thead><tr><th style="width:180px">环节</th><th>规则说明</th></tr></thead>
+      <tbody>
+        <tr><td>下单前提</td><td>必须已登录；勾选同意「服务协议与退款规则」（当前协议版本 <code>{{ terms_version }}</code>）；账号处于支付开放开关与灰度允许名单内。未开放时会员中心按钮禁用或明确提示「支付尚未开放 / 当前账号不在付费内测范围」，不会静默下单。</td></tr>
+        <tr><td>防重复下单</td><td>人工收款渠道下，同一商品若已有未过期的待支付订单，再次点购买会直接返回原订单（deduped），避免生成一堆重复待付单。</td></tr>
+        <tr><td>30 分钟支付时限</td><td>普通待支付订单有效期为 <b>{{ order_ttl }} 分钟</b>，倒计时结束仍未支付会被置为「已过期（expired）」，不可再付款；你也可以在支付窗手动点「关闭订单」（closed）。已关闭/已过期订单不会扣钱。</td></tr>
+        <tr><td>人工收款完整流程</td><td>展示个人收款码与订单尾号参考提示 → 用手机按<b>订单精确金额</b>扫码转账（建议转账备注填订单尾号）→ 回到页面填写转账单号或参考号（4~128 个字符，备注最多 500 字）并提交核对 → 管理员核对实际到账后系统自动发放权益。窗口可以关掉，稍后去会员中心「订单记录」查看即可。</td></tr>
+        <tr><td>已交凭证不受 30 分钟过期影响</td><td>一旦成功提交付款信息（review_submitted_at 已记录），订单就<b>被排除在 30 分钟超时过期清扫之外</b>，且系统会把过期时间自动延长到「当前时间至少 +72 小时」，保证人工核账有充足时间，不会因为管理员当晚没核对就把单过期掉。</td></tr>
+        <tr><td>到账核对三道闸</td><td>管理员确认时系统强校验：① 实付金额（换算成分）必须与订单价<b>完全相等</b>，多付少付都不能按此单确认；② 收款参考号（external_ref）在人工订单里<b>不能重复</b>（一笔转账只能给一个订单入账）；③ 数据库行锁加状态机幂等，重复点击确认或重复回调不会重复发放会员天数或单次券。</td></tr>
+        <tr><td>商户 Native 缺配置保护</td><td>若微信商户 Native 参数未配置、人工渠道又未开启或未上传收款码，系统会明确拒绝下单（fail-closed 503）并提示改用人工收款或稍后重试，不会生成无法付款的孤儿订单。若微信下单接口本身报错，本地待支付单也会立即关闭并留事件记录。</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card bh-sec" id="status-refund">
+    <h2>6. 订单状态与退款规则（对账速查）</h2>
+    <table class="tbl bh-table">
+      <thead><tr><th style="width:180px">会员中心显示状态</th><th>含义与你现在能做的事</th></tr></thead>
+      <tbody>
+        <tr><td>待支付（pending）</td><td>已建单未收款/未付完。人工单若显示「已提交付款信息，等待管理员核对到账」，说明已进人工核对队列；未提交凭证或超时前可手动「关闭订单」。同商品重新购买可复用未过期待付单。</td></tr>
+        <tr><td>已支付（paid）</td><td>款项已确认但尚未完成权益发放的中间态（正常流程会紧接着自动履约到「已生效」）。如果看到停在此状态，本人可调用「重试履约」入口安全补发权益（已履约的单再点会直接返回成功不重复发）。</td></tr>
+        <tr><td>已生效（fulfilled）</td><td>会员天数或单次回测权益已经发到你的账号，可在本页顶部「当前权益」看到变化。符合下方退款条件的可申请退款；单次权益绑定的任务失败/取消/过期时显示「恢复回测权益」按钮。</td></tr>
+        <tr><td>退款处理中（refund_pending）</td><td>已提交全额退款申请并等待支付渠道结果回调/查询确认；在渠道返回最终结果前不会重复发起第二笔退款。</td></tr>
+        <tr><td>已退款（refunded）</td><td>退款完成，本订单对应权益已被撤销（revoked）；若因撤销某单而取消会员，系统会自动检查你名下是否还有其他仍有效的会员订单，有则恢复剩余会员等级与到期日，不会把你另一张有效续费单的时长一起截掉。</td></tr>
+        <tr><td>已过期 / 已关闭（expired / closed）</td><td>超时未支付或被手动/人工核对驳回关闭的终态订单，不产生任何扣费与权益。</td></tr>
+      </tbody>
+    </table>
+
+    <h3 style="margin:16px 0 8px">退款条件与两条不同渠道的退款路径</h3>
+    <table class="tbl bh-table">
+      <thead><tr><th style="width:180px">规则项</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>不可退款红线</td><td>① 9.9 单次回测权益一旦已被核销（consumed）<b>不可退款</b>；② 会员套餐自本单权益生效（starts_at）后，本人<b>已经用该权益跑过正式全量回测</b>（系统按生效后存在 kind=full 任务判定）则不可全额退款。尚未使用对应权益的已生效订单才满足全额退款前提。</td></tr>
+        <tr><td>微信 Native 商户单退款</td><td>用户在会员中心该订单点「申请退款」（二次确认）→ 系统向微信支付发起原路全额退款并置为退款处理中；若渠道网络结果未知，保留同一个退款单号供安全重试/查询，不重复退款，并记录对账异常供管理员介入。</td></tr>
+        <tr><td>人工收款单退款</td><td>人工单点「申请退款」会提示联系管理员核对退款（资金需要人工原路退回，不走自动接口）。管理员确认并执行资金退回后在后台撤销该单：仅限「已生效」且权益未核销/未用于正式回测的人工单，系统记录全额退款明细并把订单置为「已退款」，同步吊销权益并恢复其余有效会员状态。人工转账退回的具体到账时间以实际转账与双方确认为准。</td></tr>
+        <tr><td>用户侧禁模拟支付/退款</td><td>人工收款订单禁止走模拟支付或模拟退款接口（防止把人工真钱订单用假支付核销）；退款结果有疑问可直接联系管理员并提供订单号（会员中心订单列表可复制/查看）。</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card bh-sec" id="faq">
+    <h2>7. 付费用户常见自查问题</h2>
+    <table class="tbl bh-table">
+      <thead><tr><th style="width:270px">你遇到的问题</th><th>原因与处理办法</th></tr></thead>
+      <tbody>
+        <tr><td>刚提交回测，「单次回测剩余」立刻变成 0，是不是乱扣了？</td><td>如果你这次回测超出了角色股票数/天数限制或本周期全量次数，系统在创建任务事务里就会核销一张 9.9 单次券来放行（防并发超用）。在订单记录里找到该笔订单可看到绑定的任务号；若任务最终失败/取消/过期，点「恢复回测权益」即可退回。</td></tr>
+        <tr><td>为什么跑一个 5 只股票 1 年的小回测没有用掉 9.9 券？</td><td>正常配额范围内的小回测直接走常规额度，系统只在你超出范围或周期次数时才会动用单次券，避免误消耗付费单次权益。</td></tr>
+        <tr><td>买了 9.9 单次想随机抽 3000 只股票，提示不能超过 2000</td><td>「不限股票数」豁免的是按角色设定的每次标的数上限，但随机抽取参数的硬安全上限 {{ max_random }} 只和因子字段数上限仍然生效。要跑全市场全量请使用对应全量范围参数（并确保所选会员档位允许全市场），并先按平台冒烟流程确认买卖点。</td></tr>
+        <tr><td>提交前预估 RC 和完成后实测 RC 不一样</td><td>提交前是按股票数与天数比例推算的预估区间，运行中成交笔数也是暂估；完成后按实际执行的 CPU 秒数、峰值内存、真实磁盘读取与真实成交笔数由服务端重算，所以终值与预估存在偏差属于正常物理现象。</td></tr>
+        <tr><td>扫码转账后会员还没开通怎么办</td><td>先看会员中心订单状态：若提示「已提交付款信息，等待管理员核对到账」，说明已进入人工核对队列（此时订单不会因 30 分钟到点而过期）；核对到账后系统会自动发权益。若误填了参考号或金额付错，尽快联系管理员在后台核对处理，切勿重复转第二笔。</td></tr>
+        <tr><td>页面显示「尚未开放购买」/「当前账号不在付费内测范围」</td><td>当前平台通过支付总开关与账号允许名单做灰度控制（见页面顶部「当前环境下单开关」状态）。不在开放范围内时购买按钮禁用，可点击会员中心「会员上线时通知我」登记，登记过程不建单不扣费。</td></tr>
+      </tbody>
+    </table>
+    <div class="bh-btnrow" style="margin-top:14px">
+      <a class="btn btn-primary" href="/saas/membership">去会员中心核对本人订单与剩余权益</a>
+      <a class="btn btn-ghost" href="/saas/new">去新建策略先跑冒烟</a>
+      <a class="btn btn-ghost" href="/saas/feedback">联系反馈/管理员</a>
+    </div>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function(){
+  'use strict';
+  var S_REF = {{ s_ref }};
+  var RC_MIN = {{ rc_min }};
+  var ids = ['rc-t', 'rc-m', 'rc-io', 'rc-tr'];
+  function numVal(id){
+    var v = parseFloat(document.getElementById(id).value);
+    return (isFinite(v) && v > 0) ? v : 0;
+  }
+  function compute(){
+    var t = numVal('rc-t'), m = numVal('rc-m'), io = numVal('rc-io'), tr = numVal('rc-tr');
+    var sTime = t * Math.max(1, m / 6.0);
+    var s = sTime + 5.0 * io + 0.001 * tr;
+    var rawRc = 1000000.0 * s / S_REF;
+    var rcBase = Math.max(RC_MIN, Math.floor((rawRc + 50.0) / 100.0) * 100);
+    document.getElementById('rc-s').textContent = s.toFixed(3);
+    document.getElementById('rc-sfu').textContent = (s / S_REF).toFixed(4);
+    document.getElementById('rc-out').textContent = rcBase.toLocaleString('zh-CN') + ' RC';
+    document.getElementById('rc-floor-note').textContent = rawRc < RC_MIN ? ('已触发 ' + RC_MIN + ' RC 最低下限（原始折算 ' + Math.round(rawRc) + '）') : '';
+  }
+  window.qreComputeRcPreview = function(t, m, io, tr){
+    var s = Math.max(0, t) * Math.max(1, Math.max(0, m) / 6.0) + 5.0 * Math.max(0, io) + 0.001 * Math.max(0, tr);
+    var rawRc = 1000000.0 * s / S_REF;
+    return {s: s, rc: Math.max(RC_MIN, Math.floor((rawRc + 50.0) / 100.0) * 100)};
+  };
+  ids.forEach(function(id){ document.getElementById(id).addEventListener('input', compute); });
+  document.getElementById('rc-demo-mid').addEventListener('click', function(){
+    document.getElementById('rc-t').value = '825.92';
+    document.getElementById('rc-m').value = '6.38';
+    document.getElementById('rc-io').value = '40';
+    document.getElementById('rc-tr').value = '113672';
+    compute();
+  });
+  document.getElementById('rc-demo-full').addEventListener('click', function(){
+    document.getElementById('rc-t').value = '825.92';
+    document.getElementById('rc-m').value = '6.38';
+    document.getElementById('rc-io').value = '40';
+    document.getElementById('rc-tr').value = '934098';
+    compute();
+  });
+  compute();
+})();
+</script>
+{% endblock %}

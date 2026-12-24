@@ -76,6 +76,15 @@
     <p><button class="btn btn-ghost" id="btn-goto-preview">去底部编辑代码 ↓</button></p>
   </div>
 
+  <!-- 回测级别结构说明：日线留在本页纯净回测，分钟在独立专区建设（暂不可提交） -->
+  <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;border-left:4px solid var(--lav)">
+    <div style="color:var(--ink);font-size:15.5px">
+      <b>当前回测级别：日线（1d）</b>　分钟级回测为独立专区，当前正在建设数据源与撮合校验，暂不与日线混在一起回测。
+      <button type="button" class="tip-trigger" data-tip="日线回测在本页直接提交；分钟级回测规划在独立的「分钟回测专区」进行，专区上线前需先解决分钟数据日更追平与撮合鲁棒性问题，当前专区仅展示建设规划，不接受任务提交。" aria-label="回测级别分离说明">?</button>
+    </div>
+    <a class="btn btn-ghost" href="/saas/minute" style="text-decoration:none">查看分钟回测专区（建设中）</a>
+  </div>
+
   <!-- 回测参数（三入口共用，默认折叠） -->
   <div class="card">
     <button class="sec-toggle" id="param-toggle" style="margin-top:0">回测参数</button>

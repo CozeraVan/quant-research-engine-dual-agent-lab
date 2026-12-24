@@ -1,0 +1,285 @@
+{% extends "base.html" %}
+{% block title %}指标速查库 · 字段中文标注、计算口径与经典策略关联{% endblock %}
+{% block description %}A股量化数据库指标速查：覆盖行情字段与 900 个因子，提供中文名称、别名、数据表字段位置、价格口径、参数说明、策略引用示例及关联经典策略。{% endblock %}
+{% block body %}
+<style>
+.ind-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.ind-head h1{margin:0}
+.ind-controls{display:grid;grid-template-columns:minmax(220px,2fr) minmax(180px,1.2fr) auto;gap:14px;align-items:end;margin-bottom:14px}
+.ind-field label{display:block;font-weight:600;color:var(--ink);font-size:15px;margin:0 0 6px}
+.ind-field input,.ind-field select{width:100%;border:1px solid var(--line);border-radius:6px}
+.ind-chk{display:inline-flex;align-items:center;gap:8px;width:auto;margin:0;padding-bottom:10px;color:var(--ink);font-weight:600;cursor:pointer}
+.ind-chk input{width:16px;height:16px;padding:0;margin:0}
+.ind-meta{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px;color:var(--ink);font-size:15px}
+.ind-scroll{max-height:72vh;overflow:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:6px}
+.ind-table th{position:sticky;top:0;background:var(--panel);z-index:1;border-bottom:2px solid var(--line);white-space:nowrap}
+.ind-table td{vertical-align:middle}
+.ind-code{font-family:ui-monospace,Consolas,monospace;color:var(--ink);font-size:14.5px}
+.ind-sub{font-size:14px;color:var(--ink)}
+.ind-foot{display:flex;justify-content:center;margin-top:14px}
+@media(max-width:768px){.ind-controls{grid-template-columns:1fr}.ind-chk{padding-bottom:4px}}
+
+.peek-mask{position:fixed;inset:0;background:rgba(36,31,46,.38);z-index:600;display:flex;align-items:center;justify-content:center;padding:24px 16px}
+.peek-mask[hidden]{display:none !important}
+.peek-dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:12px;width:min(780px,100%);max-height:min(84vh,900px);display:flex;flex-direction:column;box-shadow:0 18px 48px rgba(36,31,46,.2);overflow:hidden;outline:none}
+.peek-head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.peek-head h2{margin:0;font-size:20px;display:flex;align-items:center;gap:8px}
+.peek-head-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.peek-body{padding:12px 18px 18px;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.pk-subline{display:flex;gap:8px 22px;flex-wrap:wrap;color:var(--ink);font-size:15px;margin-bottom:10px}
+.pk-sec{padding:12px 0;border-bottom:1px solid var(--line)}
+.pk-sec:last-child{border-bottom:none}
+.pk-sec h3{margin:0 0 8px;font-size:16px;color:var(--ink)}
+.pk-table td{vertical-align:top}
+.peek-dialog table.pk-table{display:table;width:100%}
+.pk-table td:first-child{width:150px;font-weight:600}
+.pk-pre{background:var(--tint);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:12px 14px;font-family:ui-monospace,Consolas,monospace;font-size:14px;overflow-x:auto;white-space:pre-wrap;word-break:break-word;margin:0}
+.pk-rel{display:flex;gap:8px 20px;flex-wrap:wrap}
+.pk-copy-msg{font-size:14px;color:var(--ink)}
+.pk-var-list{display:flex;flex-direction:column;gap:10px;margin-top:8px}
+@media(max-width:640px){.peek-mask{padding:8px}.peek-dialog{max-height:92vh}.peek-head{padding:10px 12px;flex-wrap:wrap}.peek-head h2{font-size:17px}.peek-body{padding:8px 12px 14px}.peek-dialog .pk-table td:first-child{width:88px;white-space:nowrap}.pk-table th,.pk-table td{padding:9px 8px;font-size:14px}}
+.pk-table td{overflow-wrap:anywhere;word-break:break-word}
+</style>
+<div class="wrap" id="indicator-library-page">
+  <div class="ind-head">
+    <h1>指标速查库 <button type="button" class="tip-trigger" data-tip="覆盖数据库行情基础字段与全部已注册因子（共 900 个因子 + 7 个行情字段）。注意：同一个列名可能对应不同输入价格口径（如收盘价 close 与典型价 typical_price 计算的 ema_5），详情页内已列出变体互链与消歧说明。" aria-label="指标速查库范围说明">?</button></h1>
+    <div class="row" style="flex-wrap:nowrap;gap:8px">
+      <a class="btn btn-ghost" href="/saas/market-boards">市场看板</a>
+      <a class="btn btn-ghost" href="/saas/help#factors">使用说明</a>
+    </div>
+  </div>
+
+  <section class="card">
+    <div class="ind-controls">
+      <div class="ind-field">
+        <label for="ind-search">搜索指标</label>
+        <input type="search" id="ind-search" placeholder="输入中文名、英文列名、别名（如 ema_5、相对强弱、金叉）…">
+      </div>
+      <div class="ind-field">
+        <label for="ind-cat">指标分类</label>
+        <select id="ind-cat">
+          <option value="">全部分类</option>
+          {% for c in categories %}<option value="{{ c.group }}">{{ c.label }}（{{ c.count }}）</option>{% endfor %}
+        </select>
+      </div>
+      <label class="ind-chk" for="ind-common"><input type="checkbox" id="ind-common">只看常用核心</label>
+    </div>
+    <div class="ind-meta">
+      <span id="ind-count">共 {{ total }} 项指标</span>
+      <span>点击中文名进入字段详情与关联经典策略 <button type="button" class="tip-trigger" data-tip="详情页包含：物理表名与列名、canonical 标识、中文释义与别名、输入价格口径（收盘价/典型价/均价等）、参数窗口、量纲单位与显示精度、YAML 引用示例，以及服务端从公开经典策略 YAML 自动解析出的引用策略列表。" aria-label="详情页内容说明">?</button></span>
+    </div>
+    <div class="ind-scroll">
+      <table class="tbl ind-table" id="ind-table">
+        <thead><tr><th>中文名称</th><th>英文列名</th><th>分类</th><th>输入/价格口径</th><th>常见别名</th></tr></thead>
+        <tbody id="ind-tbody">
+          {% for it in items %}
+          <tr class="ind-row" data-group="{{ it.group }}" data-core="{{ 1 if (it.core or it.common) else 0 }}" data-search="{{ it.search_text }}"{% if loop.index > 60 %} hidden{% endif %}>
+            <td><a class="inl ind-peek-link" data-peek-key="{{ it.key }}" style="font-weight:600" href="{{ it.url }}">{{ it.zh }}</a></td>
+            <td class="ind-code">{{ it.column }}</td>
+            <td>{{ it.group_label }}</td>
+            <td class="ind-sub">{{ it.price_basis_zh }}</td>
+            <td class="ind-sub">{{ it.alias_text }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="ind-foot">
+      <button type="button" class="btn btn-ghost" id="ind-more" style="display:none">展开全部匹配指标</button>
+    </div>
+  </section>
+</div>
+
+<div class="peek-mask" id="ind-peek-mask" hidden>
+  <div class="peek-dialog" id="ind-peek-dialog" role="dialog" aria-modal="true" aria-labelledby="ind-peek-title" tabindex="-1">
+    <div class="peek-head">
+      <h2 id="ind-peek-title">指标速查 <button type="button" class="tip-trigger" data-tip="这是速查页前方的悬浮预览窗，关闭后保留原来的搜索与筛选位置。按 ESC 或点击浮窗外空白处即可关闭；需要收藏固定链接或单独分享时点右上角「完整详情页」。窗口内的关联策略链接会在新标签页打开。" aria-label="指标速查浮窗说明">?</button></h2>
+      <div class="peek-head-actions">
+        <a class="btn-sm" id="ind-peek-full" href="/saas/factors" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center">完整详情页</a>
+        <button type="button" class="btn-sm" id="ind-peek-close">关闭</button>
+      </div>
+    </div>
+    <div class="peek-body" id="ind-peek-body"></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function(){
+  'use strict';
+  var mask = document.getElementById('ind-peek-mask');
+  var dialog = document.getElementById('ind-peek-dialog');
+  var titleEl = document.getElementById('ind-peek-title');
+  var bodyBox = document.getElementById('ind-peek-body');
+  var fullLink = document.getElementById('ind-peek-full');
+  var lastFocus = null;
+  var prevOverflow = '';
+
+  function esc(s){
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+    });
+  }
+  function fmtPct(v){
+    if (v === null || v === undefined) return '—';
+    var cls = v > 0 ? 'pos' : (v < 0 ? 'neg' : 'flat');
+    return '<span class="' + cls + '">' + (v * 100 >= 0 ? '+' : '') + (v * 100).toFixed(2) + '%</span>';
+  }
+  function openBox(){
+    if (mask.hidden){
+      lastFocus = document.activeElement;
+      prevOverflow = document.body.style.overflow || '';
+      document.body.style.overflow = 'hidden';
+    }
+    mask.hidden = false;
+    dialog.focus();
+  }
+  function closeBox(){
+    if (mask.hidden) return;
+    mask.hidden = true;
+    document.body.style.overflow = prevOverflow;
+    if (lastFocus && typeof lastFocus.focus === 'function') lastFocus.focus();
+  }
+  function loadPeek(key, urlHint){
+    if (!key) return;
+    openBox();
+    fullLink.href = urlHint || ('/saas/factors/' + encodeURIComponent(key));
+    bodyBox.innerHTML = '<p style="color:var(--ink);padding:18px 0">正在加载指标说明…</p>';
+    bodyBox.scrollTop = 0;
+    fetch('/api/saas/indicators/peek?key=' + encodeURIComponent(key))
+      .then(function(r){ return r.json().then(function(d){ return {code:r.status, d:d}; }); })
+      .then(function(res){
+        var d = res.d;
+        if (!d || !d.ok){
+          bodyBox.innerHTML = '<p style="color:var(--ink);padding:12px 0">' + esc((d && d.error) || '加载失败，请稍后重试') + '</p>';
+          return;
+        }
+        if (d.kind === 'ambiguous'){
+          titleEl.innerHTML = '列名消歧：' + esc(d.column);
+          bodyBox.innerHTML = '<p class="pk-copy-msg">该列名对应多个输入价格口径版本，请点击选择要查看的版本：</p><div class="pk-var-list">' +
+            d.variants.map(function(v){
+              return '<a class="inl ind-peek-inlink" data-peek-key="' + esc(v.key) + '" href="' + esc(v.url) + '">' + esc(v.zh) + '（输入基准：' + esc(v.price_basis_zh) + '）</a>';
+            }).join('') + '</div>';
+          return;
+        }
+        var v = d.item;
+        fullLink.href = v.url;
+        titleEl.innerHTML = esc(v.zh) + ' <span class="ind-code" style="font-size:16px;font-weight:500">' + esc(v.column) + '</span>';
+        var h = '';
+        h += '<div class="pk-subline"><span>分类：<b>' + esc(v.group_label) + '</b></span><span>输入基准：<b>' + esc(v.price_basis_zh) + '</b></span><span>量纲：<b>' + esc(v.unit_label) + '</b></span></div>';
+        h += '<div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:center">' +
+          '<button type="button" class="btn-sm" data-pk-copy="' + esc(v.column) + '">复制列名</button>' +
+          '<button type="button" class="btn-sm" data-pk-copy="' + esc(v.canonical) + '">复制完整标识</button>' +
+          '<span class="pk-copy-msg" id="pk-copy-msg"></span></div>';
+        h += '<div class="pk-sec"><h3>数据库字段标注</h3><table class="tbl pk-table"><tbody>' +
+          '<tr><td>中文标注</td><td>' + esc(v.zh) + '</td></tr>' +
+          '<tr><td>物理列名</td><td class="ind-code">' + esc(v.column) + '</td></tr>' +
+          '<tr><td>数据库表</td><td class="ind-code">' + esc(v.table) + '</td></tr>' +
+          '<tr><td>完整标识</td><td class="ind-code" style="word-break:break-all">' + esc(v.canonical) + '</td></tr>' +
+          '<tr><td>计算参数</td><td class="ind-code">' + esc(v.param_text) + '</td></tr>' +
+          '<tr><td>常见别名</td><td>' + esc(v.alias_text) + '</td></tr></tbody></table></div>';
+        h += '<div class="pk-sec"><h3>口径说明</h3><p style="color:var(--ink);font-size:15px;line-height:1.7;margin:0">' + esc(v.description) + '</p>';
+        if (v.variants && v.variants.length){
+          h += '<div class="pk-var-list" style="margin-top:10px"><span style="font-size:14px;color:var(--ink)">同列名其他价格口径（点击在此窗内对比查看）：</span>';
+          v.variants.forEach(function(vt){
+            h += '<a class="inl ind-peek-inlink" data-peek-key="' + esc(vt.canonical) + '" href="' + esc(vt.url) + '">' + esc(vt.zh) + '（输入基准：' + esc(vt.price_basis_zh) + '）</a>';
+          });
+          h += '</div>';
+        }
+        h += '</div>';
+        h += '<div class="pk-sec"><h3>策略引用示例</h3><pre class="pk-pre"><code>' + esc(v.yaml_example) + '</code></pre></div>';
+        h += '<div class="pk-sec"><h3>关联经典策略（' + (d.refs || []).length + '）</h3>';
+        if (d.refs && d.refs.length){
+          h += '<table class="tbl pk-table"><thead><tr><th>策略（新标签打开）</th><th class="num" style="text-align:right">总收益</th><th class="num" style="text-align:right">超额</th></tr></thead><tbody>' +
+            d.refs.map(function(r){
+              return '<tr><td><a class="inl" href="/saas/jobs/' + r.job_id + '" target="_blank" rel="noopener">' + esc(r.title) + '</a></td>' +
+                '<td class="num" style="text-align:right">' + fmtPct(r.total_return) + '</td><td class="num" style="text-align:right">' + fmtPct(r.excess_return) + '</td></tr>';
+            }).join('') + '</tbody></table>';
+        } else {
+          h += '<p class="pk-copy-msg" style="margin:0">当前公开经典策略暂未直接引用该字段。</p>';
+        }
+        h += '</div>';
+        if (d.related && d.related.length){
+          h += '<div class="pk-sec"><h3>同分类快速继续看</h3><div class="pk-rel">' +
+            d.related.map(function(o){
+              return '<a class="inl ind-peek-inlink" data-peek-key="' + esc(o.key) + '" href="' + esc(o.url) + '">' + esc(o.zh) + '</a>';
+            }).join('') + '</div></div>';
+        }
+        bodyBox.innerHTML = h;
+        bodyBox.scrollTop = 0;
+      })
+      .catch(function(){
+        bodyBox.innerHTML = '<p style="color:var(--up);padding:12px 0">网络请求失败，请检查网络后重试，或点右上角「完整详情页」直接查看。</p>';
+      });
+  }
+
+  document.addEventListener('click', function(ev){
+    var link = ev.target.closest('a.ind-peek-link');
+    if (link){
+      if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey || ev.button !== 0) return; // 尊重中键/Ctrl 新标签打开独立页
+      ev.preventDefault();
+      loadPeek(link.getAttribute('data-peek-key'), link.getAttribute('href'));
+      return;
+    }
+    var inLink = ev.target.closest('#ind-peek-body .ind-peek-inlink');
+    if (inLink){
+      if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey || ev.button !== 0) return;
+      ev.preventDefault();
+      loadPeek(inLink.getAttribute('data-peek-key'), inLink.getAttribute('href'));
+      return;
+    }
+    var cp = ev.target.closest('#ind-peek-body [data-pk-copy]');
+    if (cp){
+      var txt = cp.getAttribute('data-pk-copy');
+      var msg = document.getElementById('pk-copy-msg');
+      if (navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(txt).then(function(){ if (msg) msg.textContent = '已复制 ' + txt; }, function(){ if (msg) msg.textContent = txt; });
+      } else if (msg){ msg.textContent = txt; }
+    }
+  });
+  document.getElementById('ind-peek-close').addEventListener('click', closeBox);
+  mask.addEventListener('click', function(ev){ if (ev.target === mask) closeBox(); });
+  document.addEventListener('keydown', function(ev){ if (ev.key === 'Escape' && !mask.hidden) closeBox(); });
+})();
+</script>
+<script>
+(function(){
+  'use strict';
+  var rows = Array.prototype.slice.call(document.querySelectorAll('.ind-row'));
+  var qEl = document.getElementById('ind-search');
+  var catEl = document.getElementById('ind-cat');
+  var comEl = document.getElementById('ind-common');
+  var moreBtn = document.getElementById('ind-more');
+  var countEl = document.getElementById('ind-count');
+  var expanded = false;
+
+  function apply(){
+    var q = qEl.value.trim().toLowerCase();
+    var cat = catEl.value;
+    var onlyCommon = comEl.checked;
+    var terms = q.split(/\s+/).filter(Boolean);
+    var matched = rows.filter(function(r){
+      if (cat && r.getAttribute('data-group') !== cat) return false;
+      if (onlyCommon && r.getAttribute('data-core') !== '1') return false;
+      if (terms.length){
+        var txt = r.getAttribute('data-search');
+        for (var i = 0; i < terms.length; i++){ if (txt.indexOf(terms[i]) === -1) return false; }
+      }
+      return true;
+    });
+    // 筛选状态下全量展示匹配项；无筛选且未手动展开时折叠到前 60 条保持首屏轻快
+    var limit = (q || cat || onlyCommon || expanded) ? matched.length : 60;
+    var matchedSet = new Set(matched.slice(0, limit));
+    rows.forEach(function(r){ r.hidden = !matchedSet.has(r); });
+    countEl.textContent = '匹配 ' + matched.length + ' / 共 ' + rows.length + ' 项指标' + (matched.length > limit ? '，当前显示前 ' + limit + ' 项' : '');
+    moreBtn.style.display = (matched.length > limit) ? '' : 'none';
+    if (moreBtn.style.display) moreBtn.textContent = '展开全部 ' + matched.length + ' 个匹配指标';
+  }
+  qEl.addEventListener('input', apply);
+  catEl.addEventListener('change', apply);
+  comEl.addEventListener('change', apply);
+  moreBtn.addEventListener('click', function(){ expanded = true; apply(); });
+  apply(); // 初始化首屏计数文案与「展开全部」按钮可见性
+})();
+</script>
+{% endblock %}

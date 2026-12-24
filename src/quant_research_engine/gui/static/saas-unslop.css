@@ -1,0 +1,88 @@
+/* saas-unslop.css — 全站与新增页面的 unslop 视觉收敛层（最后加载，不改卡片 24px 圆角与 card-class 合同）
+   目标：消除表头胶囊按钮堆、散架筛选行、参差不齐分页、冷暖灰线混杂、硬编码蓝链接与大椭圆示例胶囊。
+   约束：不修改任何 DOM ID/结构/字号基线/行高（12_UI_STYLE_GUIDE 冻结项），仅调整视觉样式。
+*/
+
+/* 1) 表头排序按钮还原为纯表头文字（.seg-btn 原为分段胶囊控件，不应渲染成一排小药丸） */
+.tbl thead .seg-btn,
+.tbl th .seg-btn,
+.tbl th button.seg-btn {
+  border: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border-radius: 0 !important;
+  min-height: 0 !important;
+  height: auto !important;
+  font: inherit !important;
+  color: inherit !important;
+  font-weight: 600 !important;
+  line-height: inherit !important;
+}
+.tbl thead th .seg-btn.active { color: var(--lav-deep) !important; }
+
+/* 2) 统一表格分隔线为既有紫色相 token（清除 #f0f0f0 冷灰混色），数值列右对齐与等宽数字 */
+.tbl th, .tbl td { border-bottom-color: var(--line); }
+.tbl thead th { border-bottom: 2px solid var(--line); font-weight: 600; color: var(--ink); }
+.tbl th.num, .tbl td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.tbl tbody tr:hover td { background: var(--tint); }
+
+/* 3) 硬编码蓝色链接 (#2563eb) 统一收回品牌紫 */
+a[style*="2563eb"], a[style*="#2563eb"] { color: var(--lav) !important; }
+
+/* 4) 提示胶囊与示例 chip 去大椭圆胶囊感：控件统一小圆角 6px 尺度 */
+.chip-row .chip {
+  border-radius: 6px !important;
+  background: var(--tint) !important;
+  color: var(--ink) !important;
+  border: 1px solid var(--line) !important;
+  font-weight: 400 !important;
+}
+.chip-row .chip:hover { border-color: var(--lav) !important; color: var(--lav-deep) !important; }
+.entry-card .entry-tag { border-radius: 6px !important; }
+
+/* 5) 分页器控件统一尺寸与基线 */
+.profile-pager { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.profile-pager .btn-sm,
+.profile-pager button,
+.profile-pager-pages button,
+.profile-page-btn {
+  min-height: 36px !important;
+  padding: 6px 13px !important;
+  font-size: 14.5px !important;
+  border-radius: 6px !important;
+  line-height: 1.2 !important;
+}
+
+/* 6) 经典策略筛选工具栏紧凑一行（桌面 4 列，窄屏自动折行） */
+.sc-toolbar {
+  display: grid !important;
+  grid-template-columns: minmax(220px, 1.6fr) minmax(160px, 1fr) auto auto;
+  gap: 12px !important;
+  align-items: center !important;
+  margin-bottom: 14px !important;
+}
+.sc-toolbar input, .sc-toolbar select { width: 100%; }
+.sc-toolbar .btn { white-space: nowrap; }
+@media (max-width: 960px) { .sc-toolbar { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 600px) { .sc-toolbar { grid-template-columns: 1fr; } }
+.sc-ind-line { line-height: 1.55; }
+
+/* 7) 新页面与数据表工具行控件对齐、可访问焦点环（不发光不漂浮） */
+.bh-scroll th.num, .mb-scroll th.num, .mp-num { text-align: right !important; }
+input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible {
+  outline: 2px solid var(--lav);
+  outline-offset: 2px;
+}
+.btn, .btn-sm, .seg-btn { transition: background-color .12s ease, border-color .12s ease; }
+.btn:active:not([disabled]), .btn-sm:active:not([disabled]) { transform: translateY(1px); }
+@media (prefers-reduced-motion: reduce) {
+  .btn, .btn-sm, .seg-btn { transition: none !important; }
+  .btn:active:not([disabled]), .btn-sm:active:not([disabled]) { transform: none; }
+}
+
+/* 8) 指标小链接不在词语中间断字，分页信息字号对齐按钮 */
+.sc-ind-line a, .id-rel a, .pk-rel a { white-space: nowrap; }
+.sc-ind-line { color: var(--ink); }
+.profile-pager-info { font-size: 14.5px; }

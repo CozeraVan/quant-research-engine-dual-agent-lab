@@ -3,42 +3,70 @@
 {% block description %}每日收盘数据更新后自动计算的 A 股大盘风险风向标（波动率、相关性、尾部风险突破）与概念板块前瞻动量、加速度和弱势池参考。{% endblock %}
 {% block body %}
 <style>
-.mb-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.mb-tabs{display:flex;gap:8px;margin:0 0 16px;flex-wrap:wrap}
-.mb-tabs button{padding:10px 22px;font-size:16px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;cursor:pointer}
-.mb-tabs button.active{background:var(--lav);border-color:var(--lav);color:#fff;font-weight:700}
-.mb-badges{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:6px 0 12px;color:var(--ink)}
-.mb-pill{display:inline-block;padding:4px 12px;border-radius:6px;background:var(--tint);color:var(--ink);font-weight:600;border:1px solid var(--line)}
-.mb-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px}
-.mb-kpi{border:1px solid var(--line);border-radius:10px;padding:14px;background:var(--panel)}
-.mb-kpi-l{font-weight:600;color:var(--ink);display:flex;align-items:center;gap:6px}
-.mb-kpi-v{font-size:30px;font-weight:700;color:var(--ink);margin-top:8px;font-variant-numeric:tabular-nums}
-.mb-dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
-.mb-kpi-sub{font-size:15px;color:var(--ink);margin-top:6px}
-.mb-seg{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
-.mb-seg button{padding:6px 14px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);cursor:pointer}
-.mb-seg button.active{border-color:var(--lav);color:var(--lav);font-weight:700;background:var(--tint)}
-.mb-filter{width:220px;max-width:100%;padding:6px 12px;border:1px solid var(--line);border-radius:6px}
+.mb-top{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+.mb-top h1{margin:0}
+.mb-tabs{display:flex;gap:28px;border-bottom:1px solid var(--line);margin:0 0 20px;padding:0}
+.mb-tabs button{padding:10px 2px;margin-bottom:-1px;font-size:16px;font-weight:500;border:none;border-bottom:2px solid transparent;background:none;color:var(--ink);cursor:pointer;border-radius:0}
+.mb-tabs button:hover{color:var(--lav-deep)}
+.mb-tabs button.active{background:none;color:var(--lav-deep);font-weight:700;border-bottom-color:var(--lav)}
+.mb-meta{display:flex;gap:0;flex-wrap:wrap;align-items:center;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:10px 0;margin:0 0 18px;color:var(--ink)}
+.mb-kv{display:inline-flex;align-items:center;gap:8px;padding:0 20px;border-left:1px solid var(--line);font-size:15px}
+.mb-kv:first-child{padding-left:0;border-left:none}
+.mb-kv b{font-weight:600;font-variant-numeric:tabular-nums}
+.mb-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:20px;padding:6px 0}
+.mb-kpi{padding:6px 20px;border-left:1px solid var(--line);background:transparent}
+.mb-kpi:first-child{border-left:none;padding-left:0}
+.mb-kpi-l{font-weight:500;font-size:15px;color:var(--ink);display:flex;align-items:center;gap:6px}
+.mb-kpi-v{font-size:32px;font-weight:600;letter-spacing:-0.02em;color:var(--ink);margin-top:8px;font-variant-numeric:tabular-nums;line-height:1.15}
+.mb-status{display:inline-block;font-weight:600;padding-left:9px;border-left:3px solid transparent}
+.mb-status-ok{color:var(--ink);border-left-color:#1E8E5A}
+.mb-status-warn{color:#8A5A00;border-left-color:#B4761F}
+.mb-status-bad{color:var(--up);border-left-color:#C93A3A}
+.mb-tag{font-weight:600;font-size:14px}
+.mb-tag-ok{color:var(--ink);font-weight:400}
+.mb-tag-warn{color:#8A5A00}
+.mb-tag-bad{color:var(--up)}
+.mb-seg{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.mb-seg button{padding:6px 14px;font-size:15px;font-weight:500;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);cursor:pointer}
+.mb-seg button:hover{border-color:var(--lav-ink)}
+.mb-seg button.active{border-color:var(--lav);color:var(--lav-deep);font-weight:600;background:var(--tint)}
+.mb-filter{width:210px;max-width:100%;padding:6px 12px;border:1px solid var(--line);border-radius:6px}
 .mb-pos{color:var(--up);font-variant-numeric:tabular-nums}.mb-neg{color:var(--down);font-variant-numeric:tabular-nums}.mb-flat{color:var(--ink);font-variant-numeric:tabular-nums}
 .mb-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
 .mb-scroll table{min-width:680px}
 .mb-scroll th,.mb-scroll td{font-variant-numeric:tabular-nums}
-.mb-grid2{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px}
-.mb-stat{border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:10px;background:var(--panel)}
-.mb-stat b{font-size:20px;font-variant-numeric:tabular-nums}
-#risk-chart{width:100%;height:440px}
+.mb-scroll th{border-bottom:2px solid var(--line);font-weight:600;color:var(--ink)}
+.mb-grid2{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px}
+.mb-stat{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:13px 0;border-bottom:1px solid var(--line);background:transparent}
+.mb-stat:last-child{border-bottom:none}
+.mb-stat-l{color:var(--ink);font-size:15px}
+.mb-stat b{font-size:22px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+#risk-chart{width:100%;height:420px}
 #mom-chart{width:100%;height:440px}
-.mb-empty{padding:28px;text-align:center;color:var(--ink);font-weight:600;border:1px dashed var(--line);border-radius:10px;background:var(--panel)}
-@media(max-width:960px){.mb-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.mb-grid2{grid-template-columns:1fr}}
-@media(max-width:600px){.mb-kpis{grid-template-columns:1fr 1fr}.mb-kpi-v{font-size:24px}#risk-chart,#mom-chart{height:340px}.mb-filter{width:100%}}
+@media(max-width:960px){.mb-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.mb-kpi:nth-child(3){border-left:none;padding-left:0}.mb-kpi:nth-child(n+3){border-top:1px solid var(--line);padding-top:14px;margin-top:10px}.mb-grid2{grid-template-columns:1fr}}
+@media(max-width:600px){.mb-kpi-v{font-size:26px}.mb-kpi{padding:6px 12px}#risk-chart,#mom-chart{height:340px}.mb-filter{width:100%}.mb-kv{padding:4px 12px 4px 0;border-left:none}}
+
+.mb-drill-row{cursor:pointer}
+.mb-drill-row:hover td{background:var(--tint)}
+.mb-drill-row.is-open td{border-bottom-color:var(--lav);font-weight:500}
+.mb-caret{display:inline-block;width:16px;color:var(--lav);font-weight:700;transition:transform .15s}
+.mb-drill-row.is-open .mb-caret{transform:rotate(90deg)}
+.bid-inline-td{background:var(--paper);padding:0 16px 16px 16px}
+.bid-wrap{border-top:2px solid var(--ink);padding-top:12px;margin-top:2px}
+.bid-summary{display:flex;gap:20px;flex-wrap:wrap;color:var(--ink);font-size:15px;margin-bottom:10px;font-variant-numeric:tabular-nums}
+.bid-controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.bid-filter{width:220px;max-width:100%;padding:5px 10px;border:1px solid var(--line);border-radius:6px;font-size:14px}
+.bid-scroll{max-height:340px;overflow:auto;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+.bid-scroll table th{position:sticky;top:0;background:var(--panel);z-index:1;white-space:nowrap}
+.bid-msg{color:var(--ink);padding:12px 0;font-size:15px}
 </style>
 <div class="wrap" id="market-boards-page">
-  <div class="page-head mb-top">
-    <div>
-      <h1>市场看板</h1>
-      <p>每日收盘数据入库后自动更新的市场风险与板块动量全景。</p>
+  <div class="mb-top">
+    <h1>市场看板</h1>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <a class="btn btn-ghost" href="/saas/factors">指标速查库</a>
+      <a class="btn btn-ghost" href="/saas/compare">回测对比</a>
     </div>
-    <a class="btn btn-ghost" href="/saas/compare">回测对比 →</a>
   </div>
 
   <div class="mb-tabs" role="tablist" aria-label="市场看板切换">
@@ -49,12 +77,10 @@
   <div id="mb-panel-risk">
     <section class="card">
       <h2>全市场风险总览 <button type="button" class="tip-trigger" data-tip="收益口径为全 A 股日收益（前收盘复权口径 pct_chg）。综合风险分 = 波动率中位数、离散度、平均相关性、VaR 突破占比、组合 ES99 五项指标各自在过去 252 个交易日滚动分位的均值（0~100），越高代表近期风险指标处于历史偏高位置。预警灯：黄/红灯在相关系数跳升超过阈值或 VaR99 突破占比超阈值（默认 3%）时触发。指标反映市场风险水平而非涨跌方向预测，不构成投资建议。" aria-label="大盘风险风向标口径说明">?</button></h2>
-      <div class="mb-badges">
-        <span class="pill mb-pill">有效数据日：<b id="risk-date">加载中</b></span>
-        <span class="mb-pill" id="risk-partial" style="display:none">当日截面生成中，展示最近完整交易日
-          <button type="button" class="tip-trigger" data-tip="风向标在当日行情与市值全部入库后计算；若本地最新写入日截面尚未完整，系统只读最近一个截面指标完整的交易日。" aria-label="有效日期回退说明">?</button>
-        </span>
-        <span id="risk-alert-badge"></span>
+      <div class="mb-meta">
+        <span class="mb-kv">有效数据交易日 <b id="risk-date">加载中</b></span>
+        <span class="mb-kv" id="risk-partial" style="display:none">当日截面生成中，已对齐最近完整交易日 <button type="button" class="tip-trigger" data-tip="风向标在当日行情与市值全部入库后计算；若本地最新写入日截面尚未完整，系统只读最近一个截面指标完整的交易日。" aria-label="有效日期回退说明">?</button></span>
+        <span class="mb-kv" id="risk-alert-badge"></span>
       </div>
       <div class="mb-kpis">
         <div class="mb-kpi"><div class="mb-kpi-l">综合风险分（0~100）<button type="button" class="tip-trigger" data-tip="五项风险指标 252 日滚动分位的等权均值；数值越高表示当前波动/相关性/尾部损失处于过去一年越高的分位。" aria-label="综合风险分说明">?</button></div><div class="mb-kpi-v" id="risk-k-score">—</div></div>
@@ -76,7 +102,7 @@
     </section>
 
     <section class="card">
-      <h2>行业风险分排行 <button type="button" class="tip-trigger" data-tip="按静态行业分类（reference.stock_basic.industry）对行业内成分股计算同一套风险指标与 252 日分位。默认按综合风险分从高到低排序，可用右侧筛选框快速定位行业。" aria-label="行业风险排行说明">?</button></h2>
+      <h2>行业风险分排行 <button type="button" class="tip-trigger" data-tip="按静态行业分类（reference.stock_basic.industry）对行业内成分股计算同一套风险指标与 252 日分位。默认按综合风险分从高到低排序，可用右侧筛选框快速定位行业。点击任意行业行即可就地展开该行业的成分股明细，也可进入独立板块详情页。" aria-label="行业风险排行说明">?</button></h2>
       <div class="mb-seg">
         <button type="button" data-isort="total_score" class="active">按风险分</button>
         <button type="button" data-isort="median_sigma">按波动率</button>
@@ -84,7 +110,7 @@
         <input type="text" class="mb-filter" id="risk-ind-filter" placeholder="筛选行业名称…">
       </div>
       <div class="mb-scroll"><table class="tbl">
-        <thead><tr><th>行业</th><th class="num">股票数</th><th class="num">风险分</th><th>预警状态</th><th class="num">波动率中位</th><th class="num">平均相关性</th><th class="num">突破占比</th></tr></thead>
+        <thead><tr><th>行业</th><th class="num">股票数</th><th class="num">风险分</th><th>预警</th><th class="num">波动率中位</th><th class="num">平均相关性</th><th class="num">突破占比</th></tr></thead>
         <tbody id="risk-ind-tbody"><tr><td colspan="7">加载中…</td></tr></tbody>
       </table></div>
       <div class="mb-seg" style="margin-top:10px;margin-bottom:0">
@@ -96,10 +122,10 @@
   <div id="mb-panel-momentum" style="display:none">
     <section class="card">
       <h2>概念板块动量全景 <button type="button" class="tip-trigger" data-tip="主口径 fwd_ret_w 为 T 日成分股等权再平衡的前瞻累计收益：末日数据需 T+1 收盘后补齐，故榜单默认展示最近已补齐交易日。速度排名按近 50 日前瞻收益；加速度 = 50 日收益截面排名 − 3 日收益截面排名（正数越大代表近 3 日排名跃升越猛）；共振指 50 日收益、均价收益与量能同向为正。概念池成员为当前标签快照，历史回看存在成分前视偏差，仅作市场结构研究参考，不构成投资建议。" aria-label="聚类动量口径说明">?</button></h2>
-      <div class="mb-badges">
-        <span class="mb-pill">源数据交易日：<b id="mom-overall-date">—</b></span>
-        <span class="mb-pill">前瞻收益已补齐榜单日：<b id="mom-fwd-date">—</b></span>
-        <span class="mb-pill" id="mom-lag-pill" style="display:none">末日 T+1 前瞻收益补齐中（正常一日滞后）</span>
+      <div class="mb-meta">
+        <span class="mb-kv">源数据交易日 <b id="mom-overall-date">—</b></span>
+        <span class="mb-kv">前瞻已补齐榜单日 <b id="mom-fwd-date">—</b></span>
+        <span class="mb-kv" id="mom-lag-pill" style="display:none">末日 T+1 前瞻收益补齐中（正常一日滞后）</span>
       </div>
       <div class="mb-seg">
         <button type="button" id="mom-view-accel" class="active">短窗跃升榜（加速度 Top 50）</button>
@@ -170,9 +196,16 @@
     if (a === 'amber') return {color:'#B4761F', text:'黄灯 · 关注'};
     return {color:'#1E8E5A', text:'绿灯 · 未预警'};
   }
-  function dotAlert(a, textOverride){
-    var m = alertMeta(a);
-    return '<span><span class="mb-dot" style="background:' + m.color + '"></span>' + esc(textOverride || m.text) + '</span>';
+  function dotAlert(a){
+    var cls = a === 'red' ? 'mb-status mb-status-bad' : (a === 'amber' ? 'mb-status mb-status-warn' : 'mb-status mb-status-ok');
+    var txt = a === 'red' ? '红灯预警' : (a === 'amber' ? '黄灯关注' : '绿灯未预警');
+    return '<span class="' + cls + '">' + txt + '</span>';
+  }
+  function alertTag(a){
+    if (a === 'red') return '<span class="mb-tag mb-tag-bad">预警</span>';
+    if (a === 'amber') return '<span class="mb-tag mb-tag-warn">关注</span>';
+    if (a === 'green') return '<span class="mb-tag mb-tag-ok">正常</span>';
+    return '<span class="mb-tag">-</span>';
   }
 
   function switchTab(tab, pushUrl){
@@ -223,8 +256,8 @@
     var total = list.length;
     var shown = indExpanded || filter ? list : list.slice(0, 30);
     var html = shown.map(function(r){
-      return '<tr><td>' + esc(r.name) + '</td><td class="num">' + (r.n_stocks != null ? esc(r.n_stocks) : '—') + '</td>' +
-        '<td class="num"><b>' + numTxt(r.total_score, 1) + '</b></td><td>' + dotAlert(r.alert, r.alert === 'red' ? '红灯' : (r.alert === 'amber' ? '黄灯' : (r.alert === 'green' ? '绿灯' : '—'))) + '</td>' +
+      return '<tr class="mb-drill-row" data-itype="industry" data-ikey="' + esc(r.name) + '"><td><span class="mb-caret" aria-hidden="true">▸</span>' + esc(r.name) + '</td><td class="num">' + (r.n_stocks != null ? esc(r.n_stocks) : '—') + '</td>' +
+        '<td class="num"><b>' + numTxt(r.total_score, 1) + '</b></td><td>' + alertTag(r.alert) + '</td>' +
         '<td class="num">' + (r.median_sigma != null ? (r.median_sigma * 100).toFixed(2) + '%' : '—') + '</td>' +
         '<td class="num">' + numTxt(r.avg_corr, 3) + '</td><td class="num">' + (r.breach_ratio != null ? (r.breach_ratio * 100).toFixed(2) + '%' : '—') + '</td></tr>';
     }).join('');
@@ -291,36 +324,37 @@
         xAxis: {type:'value', name:'%', axisLabel:{formatter:'{value}%', color:'#6F6879'}, splitLine:{lineStyle:{color:'#E4DFEE'}}},
         yAxis: {type:'category', data:labels, axisLabel:{color:'#241F2E', width:108, overflow:'truncate'}},
         series: [
-          {name:'近3日前瞻收益', type:'bar', data:v3, itemStyle:{color:'#6750A4', borderRadius:[0,4,4,0]}, barMaxWidth:12},
-          {name:'近50日前瞻收益', type:'bar', data:v50, itemStyle:{color:'#B7A6E8', borderRadius:[0,4,4,0]}, barMaxWidth:12}
+          {name:'近3日前瞻收益', type:'bar', data:v3, itemStyle:{color:'#4A3A78'}, barMaxWidth:12},
+          {name:'近50日前瞻收益', type:'bar', data:v50, itemStyle:{color:'#B7A6E8'}, barMaxWidth:12}
         ]
       }, true);
     }
 
     var html = rows.map(function(r, i){
       var isInt = function(v){ return v == null ? '—' : esc(v); };
-      return '<tr><td>' + (i + 1) + '</td><td>' + esc(r.pool_key) + '</td><td class="num">' + isInt(r.n_stocks) + '</td>' +
+      return '<tr class="mb-drill-row" data-itype="pool" data-ikey="' + esc(r.pool_key) + '"><td>' + (i + 1) + '</td><td><span class="mb-caret" aria-hidden="true">▸</span>' + esc(r.pool_key) + '</td><td class="num">' + isInt(r.n_stocks) + '</td>' +
         '<td class="num">' + pct(r.fwd_ret_3) + '</td><td class="num">' + pct(r.fwd_ret_20) + '</td><td class="num">' + pct(r.fwd_ret_50) + '</td>' +
         '<td class="num">' + isInt(r.speed_rank) + '</td><td class="num">' + isInt(r.short_rank) + '</td><td class="num">' + (r.acceleration != null && Number(r.acceleration) > 0 ? '<span class="mb-pos">+' + esc(r.acceleration) + '</span>' : isInt(r.acceleration)) + '</td></tr>';
     }).join('');
     document.getElementById('mom-tbody').innerHTML = html || '<tr><td colspan="9">无匹配板块</td></tr>';
 
     var ah = (c.avoid || []).map(function(r){
-      return '<tr><td>' + esc(r.pool_key) + '</td><td class="num">' + (r.n_stocks != null ? esc(r.n_stocks) : '—') + '</td><td class="num">' + pct(r.fwd_ret_3) + '</td></tr>';
+      return '<tr class="mb-drill-row" data-itype="pool" data-ikey="' + esc(r.pool_key) + '"><td><span class="mb-caret" aria-hidden="true">▸</span>' + esc(r.pool_key) + '</td><td class="num">' + (r.n_stocks != null ? esc(r.n_stocks) : '—') + '</td><td class="num">' + pct(r.fwd_ret_3) + '</td></tr>';
     }).join('');
     document.getElementById('mom-avoid-tbody').innerHTML = ah || '<tr><td colspan="3">暂无满足条件的弱势池数据</td></tr>';
 
     var b = c.breadth || {};
     var ratioLine = function(label, key, vk){
       var rv = b[key];
-      var txt = rv != null ? '<b class="mb-flat">' + (rv * 100).toFixed(1) + '%</b>' : '<b>—</b>';
-      return '<div class="mb-stat">' + label + '上涨池占比：' + txt + '（有效 ' + esc(b[vk] != null ? b[vk] : '—') + ' 池）</div>';
+      var txt = rv != null ? '<b>' + (rv * 100).toFixed(1) + '%</b>' : '<b>—</b>';
+      var sub = b[vk] != null ? '（有效 ' + esc(b[vk]) + ' 池）' : '';
+      return '<div class="mb-stat"><span class="mb-stat-l">' + label + sub + '</span>' + txt + '</div>';
     };
     document.getElementById('mom-summary-box').innerHTML =
-      '<div class="mb-stat">当期覆盖概念池总数：<b>' + esc(b.pool_total != null ? b.pool_total : '—') + '</b></div>' +
-      ratioLine('近 3 日前瞻收益', 'pos_ratio_3', 'valid_3') +
-      ratioLine('近 20 日前瞻收益', 'pos_ratio_20', 'valid_20') +
-      ratioLine('近 50 日前瞻收益', 'pos_ratio_50', 'valid_50');
+      '<div class="mb-stat"><span class="mb-stat-l">覆盖概念池总数</span><b>' + esc(b.pool_total != null ? b.pool_total : '—') + '</b></div>' +
+      ratioLine('近 3 日上涨池占比', 'pos_ratio_3', 'valid_3') +
+      ratioLine('近 20 日上涨池占比', 'pos_ratio_20', 'valid_20') +
+      ratioLine('近 50 日上涨池占比', 'pos_ratio_50', 'valid_50');
   }
 
   function loadMom(){
@@ -367,6 +401,106 @@
     momView = 'speed'; document.getElementById('mom-view-speed').className = 'active'; document.getElementById('mom-view-accel').className = ''; renderMom();
   });
   document.getElementById('mom-filter').addEventListener('input', renderMom);
+
+  var bidCache = {};
+  function bidPct(v){
+    if (v === null || v === undefined) return '<span>—</span>';
+    var cls = v > 0 ? 'mb-pos' : (v < 0 ? 'mb-neg' : 'mb-flat');
+    return '<span class="' + cls + '">' + (v * 100).toFixed(2) + '%</span>';
+  }
+  function closeInlineRow(row){
+    if (!row) return;
+    var prevTr = row.previousElementSibling;
+    if (prevTr && prevTr.classList.contains('mb-drill-row')) prevTr.classList.remove('is-open');
+    row.remove();
+  }
+  function renderInlineContent(tr, respData){
+    var rowsData = (respData.members || []);
+    var s = respData.summary || {};
+    var detailTr = tr.nextElementSibling;
+    var td = detailTr.querySelector('.bid-inline-td');
+    var detailUrl = '/saas/board-detail?type=' + encodeURIComponent(respData.kind || 'pool') + '&key=' + encodeURIComponent(respData.name || '');
+    var kindTip = (respData.kind === 'pool')
+      ? '成员取自概念标签当前快照（cluster.company_tags，含成分前视偏差），收益按复权收盘价（close×adj_factor）比值计算，量比为近 20 日均量对近 50 日均量变化。'
+      : '成员按 reference.stock_basic.industry 静态行业分类划分，区间收益按复权收盘价计算，量比较近 20 日均量与近 50 日均量。';
+    td.innerHTML = '<div class="bid-wrap">' +
+      '<div class="bid-summary">' +
+        '<span>成员数据日 <b>' + esc(tr.getAttribute('data-ikey') && respData.trade_date || '') + '</b></span>' +
+        '<span>成分股数 <b>' + esc(s.count != null ? s.count : rowsData.length) + '</b></span>' +
+        '<span>近 3 日上涨家数 <b>' + esc(s.pos_ret_3 != null ? s.pos_ret_3 : '—') + '</b></span>' +
+        '<span>近 3 日均值 ' + bidPct(s.mean_ret_3) + '</span>' +
+        '<span>近 20 日均值 ' + bidPct(s.mean_ret_20) + '</span>' +
+        '<button type="button" class="tip-trigger" data-tip="' + esc(kindTip) + '历史数据不构成投资建议。" aria-label="成分指标口径">?</button>' +
+      '</div>' +
+      '<div class="bid-controls">' +
+        '<input type="text" class="bid-filter" placeholder="筛选代码或名称…" aria-label="筛选成分股">' +
+        '<button type="button" class="btn-sm" data-bid-act="copy">复制全部代码</button>' +
+        '<a class="btn-sm" href="' + esc(detailUrl) + '" target="_blank" rel="noopener" style="text-decoration:none">独立板块页</a>' +
+        '<button type="button" class="btn-sm" data-bid-act="close">收起</button>' +
+        '<span class="bid-cnt" style="color:var(--ink);font-size:14px"></span>' +
+      '</div>' +
+      '<div class="bid-scroll"><table class="tbl"><thead><tr><th>代码</th><th>名称</th><th class="num">收盘价</th><th class="num">近3日</th><th class="num">近20日</th><th class="num">近50日</th><th class="num">20日量比</th></tr></thead><tbody>' +
+        rowsData.map(function(m){
+          var q = (m.ts_code + ' ' + (m.name || '')).toLowerCase();
+          return '<tr class="bid-m-row" data-q="' + esc(q) + '"><td style="font-family:ui-monospace,monospace">' + esc(m.ts_code) + '</td><td>' + esc(m.name || '—') + '</td>' +
+            '<td class="num">' + (m.close != null ? Number(m.close).toFixed(2) : '—') + '</td>' +
+            '<td class="num">' + bidPct(m.ret_3) + '</td><td class="num">' + bidPct(m.ret_20) + '</td><td class="num">' + bidPct(m.ret_50) + '</td><td class="num">' + bidPct(m.vol_chg_20) + '</td></tr>';
+        }).join('') +
+      '</tbody></table></div></div>';
+    if (window.LabUI && LabUI.helpTips){ try { LabUI.helpTips(); } catch (e) { /* 重复初始化提示组件异常时忽略，已有静态提示不受影响 */ } }
+    var fInp = td.querySelector('.bid-filter');
+    var cntEl = td.querySelector('.bid-cnt');
+    var mRows = Array.prototype.slice.call(td.querySelectorAll('.bid-m-row'));
+    fInp.addEventListener('input', function(){
+      var q = fInp.value.trim().toLowerCase();
+      var n = 0;
+      mRows.forEach(function(r){ var show = !q || r.getAttribute('data-q').indexOf(q) !== -1; r.style.display = show ? '' : 'none'; if (show) n++; });
+      cntEl.textContent = '显示 ' + n + ' / ' + mRows.length;
+    });
+    td.querySelector('[data-bid-act="copy"]').addEventListener('click', function(){
+      var btn = this;
+      var codes = rowsData.map(function(m){ return m.ts_code; });
+      if (navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(codes.join(',')).then(function(){
+          btn.textContent = '已复制 ' + codes.length + ' 个';
+          setTimeout(function(){ btn.textContent = '复制全部代码'; }, 2000);
+        }, function(){ cntEl.textContent = '复制未授权，可点「独立板块页」手动复制'; });
+      } else {
+        cntEl.textContent = '请打开独立板块页复制代码';
+      }
+    });
+    td.querySelector('[data-bid-act="close"]').addEventListener('click', function(){ closeInlineRow(detailTr); });
+  }
+
+  document.addEventListener('click', function(ev){
+    if (ev.target.closest('a, button, input')) return; // 行内/面板内控件各自响应，不触发行折叠切换
+    var tr = ev.target.closest('tr[data-itype]');
+    if (!tr) return;
+    var next = tr.nextElementSibling;
+    if (next && next.classList.contains('bid-inline-tr')){ closeInlineRow(next); return; }
+    var tbody = tr.parentNode;
+    Array.prototype.slice.call(tbody.querySelectorAll('.bid-inline-tr')).forEach(function(r){ closeInlineRow(r); });
+    tr.classList.add('is-open');
+    var itype = tr.getAttribute('data-itype'), ikey = tr.getAttribute('data-ikey');
+    var colspan = tr.cells.length;
+    var dtr = document.createElement('tr');
+    dtr.className = 'bid-inline-tr';
+    dtr.innerHTML = '<td class="bid-inline-td" colspan="' + colspan + '"><div class="bid-wrap bid-msg">正在加载成分股明细…</div></td>';
+    tr.parentNode.insertBefore(dtr, tr.nextSibling);
+    var td = dtr.querySelector('.bid-inline-td');
+    var cacheKey = itype + '|' + ikey;
+    if (bidCache[cacheKey]){ renderInlineContent(tr, bidCache[cacheKey]); return; }
+    fetch('/api/saas/boards/item?type=' + encodeURIComponent(itype) + '&key=' + encodeURIComponent(ikey))
+      .then(function(r){ return r.json().then(function(d){ return {code:r.status, d:d}; }); })
+      .then(function(res){
+        if (!dtr.parentNode) return; // 用户在请求途中已收起面板
+        if (!res.d || !res.d.ok){ td.innerHTML = '<div class="bid-wrap bid-msg">' + esc((res.d && res.d.error) || '成分明细加载失败，请稍后重试') + '</div>'; return; }
+        bidCache[cacheKey] = res.d.data;
+        renderInlineContent(tr, res.d.data);
+      })
+      .catch(function(e){ if (td.parentNode) td.innerHTML = '<div class="bid-wrap bid-msg">网络异常，请稍后重试。</div>'; });
+  });
+
   window.addEventListener('resize', function(){
     if (riskChart) riskChart.resize();
     if (momChart) momChart.resize();

@@ -1,5 +1,41 @@
 # Agent State
 
+## 2026-12-24 最高优先状态：分钟回测不真实上线，仅做 UI 分离与建设页（已生效，累计未 commit）
+
+- **用户最新拍板（覆盖此前一切分钟上线记录）**：暂停分钟回测上公网的具体进程，当前只是意图；现阶段**只做网站 UI 与结构设计，让分钟和日线分开易区分，分钟先留建设页面而不真实上线**（数据源、撮合鲁棒性等以后再解决）。其他已做功能（看板、对比、指标库、板块下钻、RC 付费说明页、全站 unslop）保留。
+- **现网实际状态（已公网实测核验）**：`POST /api/saas/jobs` 带 `1m` 一律返回 **403 `minute_under_construction`**（即使 env `QRE_MINUTE_BACKTEST_ENABLED=1` 也硬拦截、0 写库）；`tick` 返回 **400 `timeframe_not_open`**；本机生产 `qre-saas-worker` 已重启运行**无分钟分支**的原日线 `runner.py`（DB `quota_pool='minute'` 残留 0 条）。新建策略页恢复纯日线（`buildParams()` 不含 `timeframe`），顶部仅放日线标识与专区链接；独立建设页 `GET /saas/minute`（`minute_roadmap.html`）已上线，入口在「更多功能 → 分钟回测（建设中）」。测试锁 `tests/test_minute_saas_integration.py` 防误接回（190 passed 批次通过）。
+- 全站 unslop（`saas-unslop.css` 最后加载，不动 24px 卡片合同）与新页面前述功能均在线运行。
+- **git 提交状态**：当前 HEAD 仍 `88e2e86`，工作区累计了初版 unslop、板块下钻/指标库、浮窗/四按钮顶栏、billing-help、全站 unslop 与本轮 UI 分离/建设页等多批**已部署未 commit/push** 内容（其中早先真实分钟上线的 `app.py`/`new.html`/`runner.py` 版本已被本轮硬关闭纯净版覆盖部署，不会随提交把真实分钟上线带进仓库——提交时 `app.py`、`new.html`、`worker/runner.py` 工作区即当前已核验的硬关闭版；未挂载原型 `minute_engine.py`/`minute_runner.py` 可视用户意愿决定是否一并提交作研发储备）。待用户验收后统一显式列文件 commit & push，排除游戏快照、日志、`test_gui_admin.py` 等无关脏文件。
+## 2026-12-24 当前焦点：分钟级 1m 内测回测与全站 unslop 已上公网（累计未 commit，待用户统一验收）
+
+- 用户最新两大指令均已落地并部署：① 分钟回测开始并入公网，日线默认不变，分钟与未开放的逐笔在 UI/参数/配额/撮合上显著区分；② 新页面 UI 优化与全站 unslop 去 AI 化。
+- 分钟一期是**真实在分钟表撮合的内核**（非日线伪装）：独立 `minute_rules`/`minute_engine`/`minute_runner`，A股按交易日 T+1、持仓天数按交易日非 bar 数、前复权锚定真实市价尺度防高价股整手失真、防未来函数 AST 且禁用日线预计算因子列；公网限制 1~10 股/≤60 天/批量模式/登录/每日 20 次独立 `minute` 池（不占日线全量次数与 9.9 券），`tick` 服务端 400 未开放。生产 Worker 已重启并真实跑通受控任务 **1.18s completed**（28 笔闭合交易，+0.86% 总收益、+3.73% 超额），测试行已清理 0 残留；匿名 tick/分钟公网拦截实测 400/403。
+- 全站 unslop 新增 `saas-unslop.css` 最后加载（不动 24px 卡片合同/字号行高），修掉表头一排胶囊按钮、showcase 工具栏散架三行、分页不齐与示例灰大胶囊；截图人工确认。
+- 全量回归 4208 passed / 0 failed（仅 1 个 Postgres 清理临时库权限 teardown error，该文件单跑 7 passed；白天夜间窗口用例通过）。14 个核心文件与 ECS SHA256 一致，ECS `qre-saas` 与本机 Worker 均 active。
+- 当前 HEAD 仍 `88e2e86`，**工作区累计了 unslop 初版、板块下钻/指标库、浮窗/四按钮顶栏、billing-help 说明页、本轮分钟回测与全站 unslop 共多批已部署未提交内容**。建议用户统一验收后一次性（或分逻辑块）显式列文件 commit & push，不要把游戏快照、`test_gui_admin.py`、日志等无关脏文件混入。
+
+## 2026-12-24 当前焦点：RC 与付费说明页 `/saas/billing-help` 已上线（累计待验收未 commit）
+
+- 用户要“RC、付费信息做成专门说明页面便于付费用户检查”。已建公开 SSR 页 `/saas/billing-help`（数值取 `PRODUCTS`/`rc_pricing`/`_get_policy` 代码常量同源 + JS 实时 RC 试算器，与 Python `compute_rc` 浏览器对拍全等），入口挂在会员中心页头、使用说明底部、更多功能下拉与 sitemap，未改任何价格/配额/支付开关。公网真机 Chromium 验证 200、对拍通过、移动 375 无横溢、0 pageerror。
+- 同批修复了独立指标详情页被 CSS `{#` 撞 Jinja 注释导致线上 500 的问题（补 Jinja 编译检查防线），公网已恢复 200。
+- 当前 HEAD 仍 `88e2e86`，工作区全部累计改动已同步 ECS **未 commit/push**，待用户统一验收后显式提交。最新回滚备份 `/tmp/qre-billing-help-pre-20261224T050923Z`（回滚说明见 `04_TASK_HANDOFF.md` 顶部，勿把旧 `indicator_detail.html` 坏版恢复回去）。
+
+## 2026-12-24 当前焦点：浮窗速查与四按钮顶栏已上公网（累计待人工验收未 commit）
+
+- 用户追加 ① 指标详情做成浮在 factors 页面前的预览小窗；② 顶栏只留「新建策略、个人中心、使用说明、更多功能」四按钮、非核心聚合到「更多功能」。均已实现并部署 ECS（5 文件 SHA256 与本地一致），公网 peek 接口/4 按钮契约/5 页面全过，Chromium 游客+登录态+375px 验证 0 pageerror/0 5xx（报告 `.tmp/boards-compare-ux/report3.json`）。
+- 当前 HEAD 仍为 `88e2e86`，工作区含 unslop + 板块下钻/指标库/互链 + 本轮浮窗与顶栏精简，全部已部署 ECS **未 commit/push**，待用户统一验收后一次性显式提交。回滚点：`/tmp/qre-peek-header-pre-20261224T045345Z` 与 `/tmp/qre-deploy-20261224T045347Z.bak`。
+
+## 2026-12-24 当前焦点：板块下钻与指标速查库已上公网（叠加 unslop，待人工验收未 commit）
+
+- 用户批准上一批（已提交推送基线 `88e2e86`）并先要求 unslop 去 AI 化、随后要求：① 板块可点击展开看板块内详情；② 使用说明同步 + 数据库指标标注速查详情页 + 与经典策略互相关联。两项均已完成并部署 ECS。
+- 公网新增：看板三表行内点击展开成分股 + `/saas/board-detail` 独立详情页（真实成员快照 110 行业 + 110 可见池，可见覆盖率 0 缺失，首次推送 4.42s 并接入 barometer 日更 `--with-items`）；指标速查库 `/saas/factors` 与详情页 `/saas/factors/<key>`（907 项 SSR 字段标注、同名价格口径消歧、生产 126 策略自动反查互链、90 条双向链接抽检 0 不匹配，`rsi_14` 关联 34 策略、sitemap 新增 907 URL）；`/saas/help` 新增三节 13 项 help 测试全绿。
+- 状态：本地测试/守卫与 Chromium（`report2.json`：0 pageerror/0 5xx，移动三页宽度 375）通过，已看图修正移动端 492px 溢出与展开按钮初始隐藏。当前 HEAD 仍为 `88e2e86`，unslop 两模板与本批文件均**已部署公网但未 commit/push**，待用户刷新公网页面验收后再提交。
+
+## 2026-12-24 当前焦点：基线已推送 `88e2e86`；unslop UI 精修已部署公网待验收（未 commit）
+
+- 用户对上一批 Compare + 市场看板明确“批准通过”，已提交并推送 **`88e2e86`** 到 `origin/perf/backtest-10x`（`git-finalize-check.sh` 通过、pre-commit 进度文档检查通过），作为干净回滚点。
+- 用户随后要求“利用 unslop 对 UI 去 AI 化”：用 `design-taste-frontend` 技能按 Redesign-Preserve 原则只精修 `job_compare.html` 与 `market_boards.html` 两个模板（去卡片套卡/chip串/逐行圆点/紫底补丁、下划线 Tab、数字右对齐、单色系折线），保留全部 URL/导航名/ID/API 数据口径与品牌紫。本地 Chromium 0 错误零横溢并人工看图通过，已部署 ECS（SHA256 一致，回滚备份 `/tmp/qre-unslop-pre-20261223T174910Z`）。**unslop 改动未 commit/push，待用户刷新公网页面验收后再提交。**
+
 ## 2026-12-23 当前焦点：Compare 与市场看板已上公网（待用户人工验收，未 commit/push）
 
 - 用户批准“8080 功能完善并上公网”推荐项：回测横向对比 Compare（`/saas/compare`）、大盘风险风向标 + 聚类动量合并看板（`/saas/market-boards`）。8080 本体仍留本地不对外，未搬因子晋升/深度验证/运维写接口。

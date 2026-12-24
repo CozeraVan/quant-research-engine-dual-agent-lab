@@ -128,7 +128,7 @@ header.topbar .tt-btn{display:none}
 @media (max-width:768px){
   header.topbar{padding:0 12px}
 }
-/* 超窄屏（≤400px）：导航增至 5 项（新建/经典/使用说明/个人信息/登录），
+/* 超窄屏（≤400px）：顶栏已精简为 4 个可见按钮（新建/个人中心/使用说明/更多功能），
    再收一档字号与间距 + logo 降高 + 去掉 lab-theme 的 4px gap（lab-theme 在
    本样式块之后加载，须用 header.topbar 前缀提优先级才能压住），
    保证 375px 单行不折行、不撑宽页面 */
@@ -228,6 +228,7 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--muted);font-size:15.5
 {# QRE-SAAS-CARD-CLASS：小数据卡统一样式（白底紫框），必须在 lab/night 之后加载，
    同特异性靠"后加载"胜出；这类卡的唯一权威就在这个文件里 #}
 <link rel="stylesheet" href="/static/card-class.css?v={{ asset_v }}">
+<link rel="stylesheet" href="/static/saas-unslop.css?v={{ asset_v }}">
 <script src="/static/lab-ui.js?v={{ asset_v }}"></script>
 <script src="/static/wait-mask.js?v={{ asset_v }}"></script>
 <script src="/static/night-mode.js?v={{ asset_v }}"></script>
@@ -239,30 +240,38 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--muted);font-size:15.5
   <a class="brand" href="/saas/new"><img src="/static/logo-horizontal-white-2x.png" alt="A股回测台" style="height:46px;display:block"></a>
   <nav class="mainnav">
     <a href="/saas/new" data-nav="new">新建策略</a>
-    <a href="/saas/stock-pool" data-nav="stock-pool">股票池</a>
-    <a href="/saas/showcase" data-nav="showcase">经典策略</a>
-    <a href="/saas/market-boards" data-nav="boards">市场看板</a>
-    <a href="/saas/help" data-nav="help">使用说明</a>
-    <a href="/game" data-nav="game">我不是股神</a>
-    <div class="nav-menu" id="nav-profile" data-nav="records" style="display:none">
+    <div class="nav-menu" id="nav-profile" data-nav="records" style="display:flex">
       <button type="button" class="nav-menu-btn" id="nav-profile-btn" aria-haspopup="true" aria-expanded="false" aria-controls="profile-dropdown">
         <span id="nav-records-dot" style="display:none;position:absolute;top:-2px;right:-10px;width:8px;height:8px;border-radius:50%;background:#E5534B"></span>个人中心 <span class="nav-caret" aria-hidden="true">▾</span>
       </button>
     </div>
-    <a href="/saas/login" data-nav="login" id="nav-login">登录 / 注册</a>
+    <a href="/saas/help" data-nav="help">使用说明</a>
+    <div class="nav-menu" id="nav-more" style="display:flex">
+      <button type="button" class="nav-menu-btn" id="nav-more-btn" aria-haspopup="true" aria-expanded="false" aria-controls="more-dropdown">更多功能 <span class="nav-caret" aria-hidden="true">▾</span></button>
+    </div>
     <button type="button" class="tt-btn" aria-pressed="false" aria-label="夜间模式（切换配色）">夜间模式</button>
   </nav>
 </header>
 <div class="nav-dropdown" id="profile-dropdown" hidden>
+  <a href="/saas/login" data-nav="login" id="nav-login">登录 / 注册</a>
   <a href="/saas/profile" data-profile-link="info">个人信息</a>
   <a href="/saas/profile#strategies" data-profile-link="strategies">我的策略库</a>
   <a href="/saas/nav-tracking" data-nav="nav-tracking">净值跟踪</a>
   <a href="/saas/profile#records" data-profile-link="records">回测记录</a>
-  <a href="/saas/compare" data-nav="compare">回测对比</a>
   <a href="/saas/profile#shares" data-profile-link="shares">我的分享</a>
   <a href="/saas/membership">会员中心</a>
   <a href="/saas/mcp-guide">MCP 使用说明</a>
-  <button type="button" class="nav-logout" id="nav-logout">退出登录</button>
+  <button type="button" class="nav-logout" id="nav-logout" style="display:none">退出登录</button>
+</div>
+<div class="nav-dropdown" id="more-dropdown" hidden>
+  <a href="/saas/market-boards" data-nav="boards">市场看板</a>
+  <a href="/saas/factors" data-nav="factors">指标速查库</a>
+  <a href="/saas/billing-help" data-nav="billing-help">RC与付费说明</a>
+  <a href="/saas/minute" data-nav="minute">分钟回测（建设中）</a>
+  <a href="/saas/compare" data-nav="compare">回测对比</a>
+  <a href="/saas/stock-pool" data-nav="stock-pool">股票池</a>
+  <a href="/saas/showcase" data-nav="showcase">经典策略</a>
+  <a href="/game" data-nav="game">我不是股神</a>
 </div>
 <div class="app-shell">
 <aside class="sidenav">
@@ -368,12 +377,17 @@ function showLoadFailure(root, retryFn){
   if (profileMenu && (path === '/saas/' || path.indexOf('/saas/jobs') === 0 || path.indexOf('/saas/profile') === 0)){
     profileMenu.classList.add('active');
   }
+  var morePrefixes = ['/saas/market-boards', '/saas/board-detail', '/saas/factors', '/saas/compare', '/saas/stock-pool', '/saas/showcase', '/saas/billing-help', '/saas/minute'];
+  if (path === '/game' || morePrefixes.some(function(pre){ return path.indexOf(pre) === 0; })){
+    var moreMenu = document.getElementById('nav-more');
+    if (moreMenu) moreMenu.classList.add('active');
+  }
   document.querySelectorAll('.sidenav a').forEach(function(a){
     if (a.dataset.nav && path.indexOf('/saas/' + a.dataset.nav) === 0) a.classList.add('active');
   });
   if (loggedIn) {
     var p = document.getElementById('nav-profile');
-    if (p) p.style.display = 'flex';  // 「个人中心」仅登录后可见（游客隐藏，默认 display:none 防闪烁）
+    if (p) p.style.display = 'flex';  // 「个人中心」对全部访客常驻展示；游客下拉首项为登录/注册
     // CR-2026-10-04 模块二收编：未读信号红点挂在「个人中心」（信号不做独立栏目，
     // 收编进我的策略库；信号中心页进入即 mark-read，跳过查询防竞态回亮）
     if (location.pathname.indexOf('/saas/signals') !== 0){
@@ -385,17 +399,17 @@ function showLoadFailure(root, retryFn){
       }).catch(function(){});
     }
     var l = document.getElementById('nav-login');
-    if (l) l.style.display = 'none';  // 退出登录收进「个人中心」下拉
+    if (l) l.style.display = 'none';  // 登录后隐藏「登录 / 注册」，改用下方「退出登录」
+    var lo = document.getElementById('nav-logout');
+    if (lo) lo.style.display = 'flex';
     // QRE-SAAS-ADMIN-TUNNEL：console 已从公网撤下（nginx 404），不再注入顶栏入口；
     // 管理员经 SSH 隧道访问（脚本见 deploy/saas 目录）。
   }
 })();
-// 个人中心下拉菜单：按钮在导航内，菜单挂 body 外并用 fixed 定位，窄屏不会被横向导航裁切。
+// 顶栏下拉菜单（个人中心 / 更多功能）：按钮在导航内，菜单挂 body 外 fixed 定位避免窄屏裁切；同时只开一个。
 (function(){
-  var trigger = document.getElementById('nav-profile-btn');
-  var menu = document.getElementById('profile-dropdown');
-  if (!trigger || !menu) return;
-  function place(){
+  var controls = [];
+  function place(trigger, menu){
     var rect = trigger.getBoundingClientRect();
     var width = Math.min(236, Math.max(180, window.innerWidth - 24));
     var left = Math.min(Math.max(12, rect.right - width), window.innerWidth - width - 12);
@@ -403,28 +417,50 @@ function showLoadFailure(root, retryFn){
     menu.style.left = left + 'px';
     menu.style.top = (rect.bottom + 8) + 'px';
   }
-  function open(){
-    place();
-    menu.hidden = false;
-    trigger.setAttribute('aria-expanded', 'true');
+  function makeCtrl(triggerId, menuId){
+    var trigger = document.getElementById(triggerId);
+    var menu = document.getElementById(menuId);
+    if (!trigger || !menu) return;
+    var ctrl = {
+      trigger: trigger,
+      menu: menu,
+      close: function(){ menu.hidden = true; trigger.setAttribute('aria-expanded', 'false'); },
+      open: function(){
+        controls.forEach(function(o){ if (o !== ctrl) o.close(); });
+        place(trigger, menu);
+        menu.hidden = false;
+        trigger.setAttribute('aria-expanded', 'true');
+      }
+    };
+    trigger.addEventListener('click', function(e){
+      e.stopPropagation();
+      if (menu.hidden) ctrl.open(); else ctrl.close();
+    });
+    Array.prototype.forEach.call(menu.querySelectorAll('a'), function(a){
+      a.addEventListener('click', ctrl.close);
+    });
+    controls.push(ctrl);
   }
-  function close(){
-    menu.hidden = true;
-    trigger.setAttribute('aria-expanded', 'false');
-  }
-  trigger.addEventListener('click', function(e){
-    e.stopPropagation();
-    if (menu.hidden) open(); else close();
-  });
+  makeCtrl('nav-profile-btn', 'profile-dropdown');
+  makeCtrl('nav-more-btn', 'more-dropdown');
   document.addEventListener('click', function(e){
-    if (!menu.hidden && !menu.contains(e.target) && !trigger.contains(e.target)) close();
+    controls.forEach(function(c){
+      if (!c.menu.hidden && !c.menu.contains(e.target) && !c.trigger.contains(e.target)) c.close();
+    });
   });
   document.addEventListener('keydown', function(e){
-    if (e.key === 'Escape' && !menu.hidden){ close(); trigger.focus(); }
+    if (e.key === 'Escape'){
+      controls.forEach(function(c){
+        if (!c.menu.hidden){ c.close(); c.trigger.focus(); }
+      });
+    }
   });
-  Array.prototype.forEach.call(menu.querySelectorAll('a'), function(a){
-    a.addEventListener('click', close);
+  window.addEventListener('resize', function(){
+    controls.forEach(function(c){ if (!c.menu.hidden) place(c.trigger, c.menu); });
   });
+  window.addEventListener('scroll', function(){
+    controls.forEach(function(c){ if (!c.menu.hidden) c.close(); });
+  }, {passive:true});
   var logout = document.getElementById('nav-logout');
   if (logout) logout.addEventListener('click', function(){
     var token = localStorage.getItem(SAAS_TOKEN_KEY) || '';
@@ -433,8 +469,6 @@ function showLoadFailure(root, retryFn){
       location.href = '/saas/login';
     });
   });
-  window.addEventListener('resize', function(){ if (!menu.hidden) place(); });
-  window.addEventListener('scroll', function(){ if (!menu.hidden) close(); }, {passive:true});
 })();
 function pct(v){ return (v === null || v === undefined) ? '—' : (v * 100).toFixed(2) + '%'; }
 function num(v){ return (v === null || v === undefined) ? '—' : Number(v).toLocaleString('zh-CN', {maximumFractionDigits: 2}); }

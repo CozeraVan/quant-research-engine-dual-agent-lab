@@ -1,5 +1,41 @@
 # Implementation Brief
 
+## 2026-12-24 分钟级（1m）回测内测入公网 + 全站/新页 unslop
+
+> 合同：`change_requests/CR-2026-12-24_minute_backtest_phase1_and_global_unslop.md`。用户授权推进分钟回测上公网并要求与日线/未来逐笔显著区分、全站 unslop；绝不以日线结果冒充分钟结果，绝不因后复权价格尺度扭曲手数佣金。
+
+1. 规则 `strategies/minute_rules.py`（纯 AST 白名单与常量：open/high/low/close/vol/amount、禁日线因子列与负周期、限 rolling/ewm/shift/diff）；撮合 `portfolio/minute_engine.py`（独立 batch 每股资金、T+1 bar 开盘成交、A股 T+1 按交易日锁仓、max_holding_days 按交易日序号差非 bar 数、最低佣金/印花税/滑点、夏普按日末权益年化、skipped_buys_cash 计数）。
+2. Worker 适配 `worker/minute_runner.py`（本机只读 `stock_minute_1m`，前复权锚定窗口末根真实市价尺度、二次边界硬校验、无分钟数据报含全表最新分钟的错误、SSE 基准复用 `fetch_sse_return`）+ `runner.py` 早分支；`files=[]` 纯 JSON 回传由服务端既有 `result/meta` 直落 completed；postgres GRANT SELECT ON stock_minute_1m TO qre_worker_ro（已完成）。
+3. `app.py`：`api_create_job` 对 `timeframe` 归一/白名单、`tick` 400 未开放、1m 登录/≤10 只/≤60 天/批量/表达式预检/日限 20 次独立闸；`weight_class='light'`、`quota_pool='minute'`，`_quota_user_row` 排除 minute 不占日线全量次数，不触发 single_full 抵扣；`/api/results` 加 `timeframe`，`/symbols` 回退读 `summary.symbol_stats`；`compare.py` 带 `timeframe`。
+4. UI：`new.html` 顶部默认展开三级别卡（日线默认 / 分钟琥珀强警示卡+示例模板 / 逐笔禁用）与 `buildParams` 分钟参数对齐；`job.html` 全局徽标（summary 轮询更新，深紫白字 vs 淡紫）；记录列表「分钟级」标签；help 表内加口径行（不动 10 节契约）。
+5. unslop：新 `static/saas-unslop.css` 在 `card-class.css` 后最后加载（不改 24px 卡片圆角/字号基线），修表头药丸按钮、showcase 工具栏散架行与分页参差、示例灰大胶囊、数字列对齐、蓝链接与断词；`showcase` 工具栏加 `sc-toolbar`，指标链接前 4 个。
+6. 全量回归通过 + Chromium 分钟切换/真实分钟结果页/记录标签/unslop 截图验收 → 备份部署 ECS Web 相关文件与静态 CSS → 重启本机 `qre-saas-worker.service`（inflight=0 前提）→ 公网匿名接口拦截实测 + 插入受控轻量分钟测试 job 由真实生产 Worker 跑通回传后按精确 job_id 清理测试行 → 更新长期文档，未验收不 commit/push。
+
+
+## 2026-12-24 RC 算力与付费规则专门说明页
+
+> 合同：`change_requests/CR-2026-12-24_billing_rc_help_page.md`。纯只读说明页与链接入口，不改价格/配额/支付开关；数值与价格直接引用 `PRODUCTS`/`rc_pricing`/`ORDER_TTL_MINUTES`/`MAX_RANDOM_UNIVERSE`/`_get_policy` 防漂移。页面 `GET /saas/billing-help` SSR + JS RC 复算器，入口放会员中心、help 底部卡、更多功能下拉与 sitemap；测试 + 浏览器（含 Python/JS 试算对拍）后按 R-DEPLOY-001 部署 ECS，未验收不 commit/push。
+
+
+## 2026-12-24 追加：指标浮窗速查与顶栏四按钮精简（合同 CR-2026-12-24 追加节）
+
+1. `indicator_catalog.py` 加 `/api/saas/indicators/peek` JSON 接口；`indicator_library.html` 加 `.ind-peek-link`（左键拦截、修饰键放行）与 `.peek-mask[hidden]{display:none!important}` 浮窗（ESC/遮罩/按钮关闭、body 锁滚与焦点恢复、窗内继续切换）；`indicator_library.html` 与 `indicator_detail.html` 修复 ≤768px `.tbl{display:block}` 导致首列逐字竖排（高特异性 `display:table`）。
+2. `base.html` 顶栏改 4 可见按钮 + `#profile-dropdown`/`#more-dropdown` 双菜单互斥 fixed 定位；登录/游客切换登录与退出入口；`help.html` 同步浮窗用法文案。
+3. 测试 + 模板守卫 + Chromium 游客/bypass 登录态/375px 验证 → 备份部署 ECS 5 文件 → 公网核验 → 同步长期文档（不 commit/push，连同前批待用户统一验收）。
+
+## 2026-12-24 板块下钻、使用说明同步与指标速查库（含经典策略双向关联）
+
+> 合同：`change_requests/CR-2026-12-24_board_drilldown_and_indicator_library.md`。基线 `88e2e86` 已推送，unslop 模板改动在工作区已部署未提交；本批叠加开发，R-DEPLOY-001 先部署验收、未经用户确认不 commit/push。
+
+1. `market_boards.py` 增 `market_board_items` 表自愈与纯组装函数、批量 push 路由 `/api/saas/internal/market-boards/items`（≤25 项/批，单调 trade_date upsert）、公开读 `/api/saas/boards/item` 与 SSR 独立详情页 `/saas/board-detail`（`board_detail.html`）；`cloud_schema.sql` 同步。
+2. `scripts/push_market_boards.py` 加 `--with-items`：以 51 交易日 `stock_daily` 面板 + `compute_member_metrics` 算 105 行业与看板可见 concept 池（speed/accel/avoid 并集）成员明细，分批推送；更新 `deploy/scheduling/barometer-boards.conf` 命令加 `--with-items` 并重新安装本机 drop-in。
+3. `market_boards.html` 三表加行点击事件委托与内联手风琴展开成员面板（过滤/复制代码/独立页链接），默认闭合不改变原表行数与列数。
+4. 新模块 `gui/saas/indicator_catalog.py` 与模板 `indicator_library.html`（SSR 全量 907 行+搜索/分类/常用筛选/展开全部）与 `indicator_detail.html`（字段标注、口径参数、同名变体、引用示例、关联经典策略列表、消歧与 404 态）；`canonicals_for_yaml` 纯 token 精确匹配。
+5. `app.py`：`_showcase_items` SQL 加 `s.yaml`、每项增量 `indicators`/`indicator_count` 并写 `app.extensions["showcase_strategy_canonicals"]` 完整映射；`seo_sitemap` 追加指标 canonical URL；挂载 `register_indicator_routes`；静态 `sitemap.xml` 加 `/saas/factors`。
+6. `showcase.html` SSR 与 JS `renderShowcase` 同步在策略名单元格渲染前 6 个指标链接（阻止行点击冒泡）+ 页头加指标速查入口；`help.html` 新增 `#boards/#compare/#factors` 三节及左侧锚点，入口互链。
+7. TDD 先 RED 后 GREEN → 守卫与相关旧测试 → 本地独立预览 Chromium 下钻/指标库/双向跳转 1440+375 截图看图 → 备份部署 ECS + 安装 drop-in + 首次 `--with-items` 推送 + 公网实测 → 更新长期文档，未验收不 commit/push。
+
+
 ## 2026-12-23 回测对比 Compare 与市场看板公网化
 
 > 合同：`change_requests/CR-2026-12-23_compare_and_market_boards.md`。用户指令“先完善功能和UI设计，然后再上公网”；R-DEPLOY-001 先测试部署、未人工验收不 commit/push。

@@ -1,6 +1,10 @@
 {% extends "base.html" %}
 {% block title %}经典策略 · A股回测台 | 经典量化策略全市场全期回测成绩，每日更新{% endblock %}
 {% block body %}
+<style>
+.sc-ind-line{margin-top:6px;font-size:13.5px;color:var(--ink);line-height:1.5}
+.sc-ind-line a{margin-right:10px;color:var(--lav)}
+</style>
 <script type="application/ld+json">{{ showcase_json_ld | tojson }}</script>
 <div class="wrap">
   <div class="page-head">
@@ -9,10 +13,11 @@
     <!-- 公开 verified 判断只在服务端执行，页面不展示结果合同与验证标签。 -->
   </div>
   <div class="card">
-    <div class="row" style="align-items:center;margin-bottom:14px">
+    <div class="row sc-toolbar" style="align-items:center;margin-bottom:14px">
       <input id="sc-search" type="search" placeholder="搜索策略名称" aria-label="搜索策略名称">
       <select id="sc-filter" aria-label="收益筛选"><option value="all">全部策略</option><option value="profit">正收益</option><option value="excess">正超额</option></select>
       <button class="btn btn-primary" id="sc-compare" type="button" disabled>对比所选</button>
+      <a class="btn btn-ghost" href="/saas/factors" style="text-decoration:none">指标速查库</a>
     </div>
     <div class="table-wrap" style="max-height:720px;overflow:auto">
     <table class="tbl" id="sc-table">
@@ -30,7 +35,7 @@
       </tr></thead>
       <tbody id="sc-tbody">{% for item in showcase_items %}<tr>
         <td><input type="checkbox" class="sc-check" data-id="{{ item.job_id }}" aria-label="选择{{ item.title }}"></td>
-        <td><a class="inl" href="/saas/jobs/{{ item.job_id }}">{{ item.title }}</a></td>
+        <td><a class="inl" href="/saas/jobs/{{ item.job_id }}">{{ item.title }}</a>{% if item.indicators %}<div class="sc-ind-line">相关指标：{% for ind in item.indicators %}<a href="{{ ind.url }}" onclick="event.stopPropagation()" title="{{ ind.zh }}">{{ ind.zh }}</a>{% endfor %}</div>{% endif %}</td>
         <td>{{ item.date_start }} ~ {{ item.data_until or item.date_end }}</td>
         <td class="num {{ 'pos' if item.total_return > 0 else 'neg' if item.total_return < 0 else 'flat' }}">{{ '%+.2f%%'|format(item.total_return * 100) if item.total_return is not none else '—' }}</td>
         <td class="num {{ 'pos' if item.excess_return > 0 else 'neg' if item.excess_return < 0 else 'flat' }}">{{ '%+.2f%%'|format(item.excess_return * 100) if item.excess_return is not none else '—' }}</td>
@@ -122,10 +127,13 @@ function renderShowcase(){
   tbody.innerHTML = visible.map(it => {
     const range = (it.date_start || '—') + ' ~ ' + (it.date_end || '—');
     const sub = it.subtitle ? '<div class="opt" style="font-size:14px;margin-top:6px">' + esc(it.subtitle) + '</div>' : '';
+    const indHtml = (it.indicators && it.indicators.length)
+      ? '<div class="sc-ind-line">相关指标：' + it.indicators.map(x => '<a href="' + esc(x.url) + '" onclick="event.stopPropagation()" title="' + esc(x.zh) + '">' + esc(x.zh) + '</a>').join('') + '</div>'
+      : '';
     const checked = scState.selected.includes(it.job_id) ? ' checked' : '';
     return '<tr style="cursor:pointer" onclick="location.href=\'/saas/jobs/' + it.job_id + '\'">' +
       '<td><input type="checkbox" data-sc-select="' + it.job_id + '" aria-label="选择对比" onclick="event.stopPropagation()"' + checked + '></td>' +
-      '<td><strong>' + esc(it.title) + '</strong>' + sub + '</td><td style="white-space:nowrap">' + esc(range) + '</td>' +
+      '<td><strong>' + esc(it.title) + '</strong>' + sub + indHtml + '</td><td style="white-space:nowrap">' + esc(range) + '</td>' +
       '<td class="num ' + cls(it.total_return) + '" style="text-align:right">' + pct(it.total_return) + '</td>' +
       '<td class="num ' + cls(it.excess_return) + '" style="text-align:right">' + pct(it.excess_return) + '</td>' +
       '<td class="num neg" style="text-align:right">' + (it.max_drawdown == null ? '—' : pct(it.max_drawdown)) + '</td>' +

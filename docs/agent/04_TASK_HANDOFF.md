@@ -1,5 +1,52 @@
 # Task Handoff
 
+## 2026-12-24 重要变更：分钟回测已撤下真实执行，仅保留建设页 `/saas/minute`（运维必看）
+
+- **当前真实线上状态**：公网只开放日线回测。任何 `POST /api/saas/jobs` 带 `timeframe='1m'` 的请求（含冒烟）都会立即返回 **403 `minute_under_construction`**，不写入 jobs、不占配额；`tick` 返回 400 `timeframe_not_open`。本机 `qre-saas-worker.service` 运行的 `worker/runner.py` 已恢复无分钟分支的原日线代码。
+- **独立入口**：顶栏「更多功能 → 分钟回测（建设中）」或地址 `/saas/minute`，为建设规划说明页（展示口径对照与阶段计划），不提供提交按钮。日线仍在原「新建策略」页（顶部有一条纯日线说明与专区跳转链接）。
+- **回滚注意（关键）**：不要直接拿 `/tmp/qre-minute-unslop-pre-20261224T055513Z/` 里的旧 `app.py` 或旧 `new.html` 覆盖回线上——那会**重新打开可提交的分钟接口**！若未来要回滚样式或其他功能，必须保留当前 `app.py` 中的 `minute_under_construction` 403 硬关闭段与 `worker/runner.py` 的无分钟分支状态。仓库里 `tests/test_minute_saas_integration.py` 已设静态测试锁，误接回分钟执行会红灯。只有用户未来明确拍板且分钟数据源/鲁棒性验收通过后，才可立项重新设计上线。
+
+## 2026-12-24 分钟级回测内测与全站 unslop 上线（待统一验收，未 commit）
+
+- 用户现可在新建策略页顶部选择「分钟级 · 1 分钟 K线（内测）」：自动填入合规示例与股票代码，也可改为自己想测的 1~10 只代码与 ≤60 天区间，点「填入分钟均线金叉/死叉模板」或「均线交叉模板（MA5/MA30）」即可直接提交。提交后仍走“冒烟确认买卖点 → 全量”流程，结果页标题下方有醒目的深紫白字「分钟级回测」标识，历史记录列表也会标「分钟级」。默认仍是「日线级别」与原有行为完全一致；「逐笔 Tick」按钮置灰不可选且服务端也拒绝。
+- 公网内测硬规则：登录可用，单次 1~10 只指定代码、≤60 自然日、批量模式（每股独立初始资金，默认 10 万可在页面改为 20 万以上防高价股一手不足，资金不足跳过买入会计入明细 `skipped_buys_cash`），信号表达式只能用 open/high/low/close/vol/amount 与 rolling/ewm/shift 等函数（不可直接写 ema_5 等日线因子），每日限 20 次，不占日线全量次数与 9.9 单次券。
+- 运维要点：
+  - 分钟行情库 `stock_minute_1m` 与日线独立更新（当前最新分钟约至 2026-12-08 15:30，晚于该区间的日期可能无分钟数据，Worker 会报错明确提示当前分钟库最新日期）。分钟源数据定时入库链未改动。
+  - 本机 Worker 代码在工作目录 `src/`，后续若再改 `minute_engine.py`/`minute_runner.py`/`worker/runner.py` 必须确认 ECS 无在飞任务后 `sudo systemctl restart qre-saas-worker.service` 生效；ECS 只改了 Web 代码。
+  - 分钟回测总开关环境变量 `QRE_MINUTE_BACKTEST_ENABLED`（默认 1，设 0 可在 ECS `/etc/qre-saas.env` 配置并重启 `qre-saas` 临时关停新提交，Worker 对存量已领任务逻辑不受影响）。Worker 对 `stock_minute_1m` 的 SELECT 授权已持久在 DB 中。
+  - 已知一期边界（后续阶段）：仅 batch 模式（无跨股共享资金组合）、仅 1m 粒度（无 5m/15m 聚合）、无分钟单股 K 线回放 gzip 文件（个股列表可看每股汇总但点进日 K 回放页无分钟 K 图，一期以结果页曲线/买卖点统计为主）、逐笔 tick 未开放。
+- 回滚：ECS 备份 `/tmp/qre-minute-unslop-pre-20261224T055513Z` 与 `/tmp/qre-deploy-20261224T055523Z.bak`（另注意 `indicator_detail.html` 的 Jinja 修复与后续浮窗/billing-help 均属未提交累计内容，回滚需保留那部分好文件，不要简单整目录覆盖回旧版）；若只关分钟提交入口最快方式是在 ECS 环境设 `QRE_MINUTE_BACKTEST_ENABLED=0` 重启 `qre-saas`。
+- 本地预览：18092 现加载既有预览库最新模板（含真实分钟任务 901 演示数据），18093 为登录态 bypass 预览。
+
+## 2026-12-24 RC 与付费说明页上线（待统一验收，未 commit）
+
+- 新公开页面：`https://aguhuice.com/saas/billing-help`（RC 与付费规则说明）。付费用户可从会员中心右上角「RC 与付费说明」按钮一键进入；使用说明底部卡片、顶栏「更多功能 → RC与付费说明」、sitemap 也已加入口。
+- 页面含可交互 RC 试算器（与后端 `compute_rc` 公式一致）和全部配额/9.9 单次核销恢复/续费升降档/30min 与人工 +72h 核对/退款条件说明；顶部如实显示当前支付开关与渠道是否开启，所有 RC 标注当前模拟未扣费。
+- 同批修复了独立指标详情页 `/saas/factors/<key>` 的 CSS `{#` 被 Jinja 误解析为注释的线上 500，公网已恢复 200。
+- 回滚：ECS `/tmp/qre-billing-help-pre-20261224T050923Z`（6 个旧文件）+ `/tmp/qre-deploy-20261224T050924Z.bak`（注意：若回退 `indicator_detail.html` 到备份里的坏版本会重现独立详情页 500，因此回滚时**保留当前修复后的 `indicator_detail.html`**，只恢复其余 5 个模板/文件并删除新增的 `billing_help.py`/`billing_help.html` 后重启 `qre-saas`）。
+- 工作区累计未提交（HEAD 仍 `88e2e86`）：unslop、板块下钻与指标库/经典互链、help/契约测试更新、浮窗与四按钮顶栏、本页 billing-help 及 `indicator_detail.html` 修复，均已同步在 ECS。
+
+## 2026-12-24 指标浮窗与顶栏四按钮精简上线（待统一验收，未 commit）
+
+- 顶栏现在所有访客看到的可见按钮固定只有 4 个：新建策略、个人中心、使用说明、更多功能。游客点个人中心下拉首项为登录/注册，登录后变为会员/策略/记录与底部退出登录；市场看板、指标速查库、回测对比、股票池、经典策略、我不是股神都在「更多功能」下拉里。
+- 在指标速查库 `/saas/factors` 左键点任意指标中文名，会在当前页弹悬浮小窗（ESC 或点外面关闭），不打断当前搜索筛选；点右上角「完整详情页」或中键点击链接才打开独立详情页。
+- 本轮回滚备份：`/tmp/qre-peek-header-pre-20261224T045345Z`（5 个覆盖前文件）与 `/tmp/qre-deploy-20261224T045347Z.bak`；恢复后重启 `qre-saas` 即可回退本步。
+- 工作区累计未提交内容 = unslop 两模板 + 板块下钻/指标速查/帮助/经典互链 + 本轮浮窗与顶栏精简（HEAD 仍是 `88e2e86`），全部已同步部署 ECS。待用户确认后一次性显式列文件提交推送。
+
+## 2026-12-24 板块下钻 + 指标速查库上线（待人工验收，未 commit）
+
+- 新增公网页面：`/saas/board-detail?type=industry|pool&key=...`（独立板块成分详情 SSR），`/saas/factors`（指标速查列表，907 项），`/saas/factors/<canonical或列名>`（指标详情与关联经典策略，多口径列名自动给消歧页）；使用说明 `/saas/help` 新增「市场看板/回测对比/指标速查库」三节。
+- 市场看板行业排行、动量主表、弱势池表的任意一行现在可直接点击就地展开成分股（数据来自本机预推快照，家里机器离线也能查看已推送详情）。
+- 每日自动同步已接入：`/etc/systemd/system/qre-barometer.service.d/boards.conf` 的 ExecStartPost 现为 `push_market_boards.py --board market_risk --with-items`（行情入库完毕后先推风险榜、再分 11~12 批推全部行业与看板可见概念池成员明细，约 5 秒内完成；仓库对应文件 `deploy/scheduling/barometer-boards.conf`）。手工全量补推命令：`.venv/bin/python scripts/push_market_boards.py --board market_risk --with-items`。
+- 回滚：ECS 回滚备份 `/tmp/qre-drill-ind-pre-20261224T043945Z`（含覆盖前 7 个旧文件，注意其中 market_boards.html 等是 unslop 版本）与脚本备份 `/tmp/qre-deploy-20261224T043947Z.bak`；若需回退到已推送干净基线 `88e2e86`，可用 git 恢复对应文件并删除本批新增的 5 个文件（`indicator_catalog.py`、`board_detail.html`、`indicator_library.html`、`indicator_detail.html` 等 4 个产品文件）后重启 `qre-saas`，新表对旧代码无影响。
+- 本地隔离预览仍在 `127.0.0.1:18092`（含真实 220 项成员快照和一条演示 verified 经典策略，仅用于本地演示）。
+
+## 2026-12-24 unslop UI 精修上线（待用户验收，未 commit）
+
+- 上一批已获人工验收并提交推送 `88e2e86`；本轮只改 `job_compare.html`、`market_boards.html` 两个模板做去 AI 化（设计说明见 `09_CODING_HANDOFF.md` 顶部）。
+- 公网普通刷新即可查看（`sw.js` 无缓存透传）：`https://aguhuice.com/saas/compare`、`https://aguhuice.com/saas/market-boards`。
+- 回滚：ECS `/tmp/qre-unslop-pre-20261223T174910Z/` 内两个旧模板 `sudo install` 回 `/srv/aguhuice/qre/src/quant_research_engine/gui/saas/templates/` 并 `sudo systemctl restart qre-saas`。
+
 ## 2026-12-23 回测对比 Compare 与市场看板公网（已上线并获人工验收）
 
 - 公网入口（公开只读）：`https://aguhuice.com/saas/market-boards`（`?tab=risk` 大盘风险 / `?tab=momentum` 聚类动量）、`https://aguhuice.com/saas/compare`（回测对比）。导航：顶栏“市场看板”；个人中心下拉“回测对比”；个人中心回测记录工具栏“回测对比”。

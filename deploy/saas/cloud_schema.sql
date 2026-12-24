@@ -949,3 +949,19 @@ BEGIN
         GRANT SELECT ON tier_policies TO aguhuice;
     END IF;
 END $$;
+
+-- CR-2026-12-24 板块成员明细快照（点击展开/独立详情页只读）
+CREATE TABLE IF NOT EXISTS market_board_items (
+    item_type   TEXT NOT NULL,
+    item_key    TEXT NOT NULL,
+    trade_date  TEXT NOT NULL,
+    payload     JSONB NOT NULL,
+    pushed_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (item_type, item_key)
+);
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'aguhuice') THEN
+        GRANT SELECT, INSERT, UPDATE ON market_board_items TO aguhuice;
+    END IF;
+END $$;

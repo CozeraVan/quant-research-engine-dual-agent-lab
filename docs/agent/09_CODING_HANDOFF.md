@@ -1,5 +1,68 @@
 # Coding Handoff
 
+## 2026-12-24 用户叫停分钟真实上线：改为纯 UI/结构分离与建设页（已部署生效）
+
+- 用户原话核心：暂停分钟级别回测上公网的具体进程，目前只是意图；先做网站 UI 与结构设计让分钟与日线分开易区分，分钟只留建设页面而不真实上线。其他已做的（看板/对比/指标库/下钻/billing-help/unslop）保留继续推进。
+- 即时硬关闭（已公网实测）：`app.py` `api_create_job` 对 `timeframe='1m'` 提前无条件 403 `code='minute_under_construction'`（env 设 `QRE_MINUTE_BACKTEST_ENABLED=1` 也照样拦截）；`worker/runner.py` 移除分钟分发分支并在 inflight=0 时重启本机 `qre-saas-worker.service`（进程启动 14:01:45 晚于 `runner.py` 修改 14:01:32）。
+- UI/结构改动：
+  - `new.html` 删除三级别大卡与 `setTimeframeMode`/`qreTfMode` 及 `buildParams` 分钟分支，恢复原有日线 `buildParams`；在回测参数卡上方放一条简洁指引卡「当前回测级别：日线（1d）」+「查看分钟回测专区（建设中）」链接按钮（截图验证 `buildParams()` 中 `'timeframe' in buildParams() === false`）。
+  - 新增 `gui/saas/templates/minute_roadmap.html` 与路由 `GET /saas/minute`（挂在 `app.py` 底部）：琥珀「建设中」横幅、日线与分钟 7 维结构对照表、未来分钟工作台 4 区块设计预览（纯文字结构，无表单无假数据）、4 阶段建设进度表（如实写明阶段 1 分钟数据源更新落后待重点解决、阶段 2 撮合鲁棒性原型验证未达标、阶段 3 当前网站 UI/结构阶段已上线、阶段 4 未开放）。`base.html` 更多功能下拉加「分钟回测（建设中）」并纳入 `morePrefixes` 高亮；`help.html` 该口径行改为建设中说明（仍 10 节契约）；`sitemap.xml` 加 `/saas/minute`。
+  - 保留未挂载原型文件 `portfolio/minute_engine.py` 与 `worker/minute_runner.py` 在仓库供后续阶段研究参考（`worker/runner.py` 不再引用它们，生产不可达；`minute_rules.py` 仅被 `app.py` 用来校验 timeframe 枚举拒绝请求）。
+- 测试更新：`tests/test_minute_saas_integration.py` 重写为“硬关闭与纯 UI 分离”契约测试（含 env=1 也恒 403 0 写库、`worker/runner.py` 源码不含 `minute_runner` 静态锁、`new.html` 无分钟参数开关、建设页无 API 提交串）；连同 `test_minute_engine.py`、billing-help、help、模板 node/静默/灰字守卫和 `test_gui_saas_pages.py` 共 **190 passed / 15 skipped**。
+- 部署与实测：备份 `/tmp/qre-minute-ui-only-pre-20261224T060414Z`（6 个旧文件）与脚本回滚 `/tmp/qre-deploy-20261224T060415Z.bak`；7 文件本地与 ECS SHA256 全等；公网实测 `/saas/minute` 200 且无 `/api/saas/jobs` 字样、`/saas/new` 无 `tf-btn-1m`/`qreTfMode` 且含专区链接、匿名 POST 1m **403 `minute_under_construction`**、POST tick **400 `timeframe_not_open`**、sitemap 含新 URL、healthz 200、agent 404、DB `quota_pool='minute'` 行数 **0**。
+
+## 2026-12-24 分钟级（1m）回测内测入公网 + 级别显著区分 + 全站/新页 unslop（已上线待验收，未 commit）
+
+- 合同：`change_requests/CR-2026-12-24_minute_backtest_phase1_and_global_unslop.md`，简报 `08` 顶部。
+- 新增文件（核心规则与执行器）：
+  - `src/quant_research_engine/strategies/minute_rules.py`：纯 AST 白名单（6 个量价列、算术/比较/and/or/not、`.shift(n>=0)`、`.diff(n>=1)`、`.rolling(n).mean()/.std()`、`.ewm(span=n).mean()` 固定 adjust=False；拒绝负周期/非静态周期/任意 getattr/日线预计算因子列名），常量 `MINUTE_MAX_CODES=10`、`MINUTE_MAX_DAYS=60`、`MINUTE_DAILY_LIMIT=20`、`MINUTE_MAX_BARS_TOTAL=250000`；`timeframe` 归一映射（`tick` 预留未开放，`5m` 未开放）。
+  - `src/quant_research_engine/portfolio/minute_engine.py`：`evaluate_minute_signal`（自有严格递归 AST 求值，无任意 getattr）与 `simulate_minute_symbol`/`simulate_minute_batch`：信号 T 收盘判定 T+1 bar 开盘成交，A股 T+1 仅 `bar_day > entry_day` 可卖，`max_holding_days` 按交易日序号差非 bar 数；费率支持佣金率/最低 5 元/印花税/滑点；持仓市值计权益，组合收益 `Σ期末/Σ期初−1`，超额 VS 上证同期日线首末收盘，最大回撤全序列算，夏普按日末权益年化，统计 `skipped_buys_cash`；产出与 `job.html` 对齐的 `summary`/`chart_data`（`dates` 为 `YYYY-MM-DD HH:MM`、trades points 时间标签与 dates 对齐、>2500 点等距抽稀）。
+  - `src/quant_research_engine/worker/minute_runner.py`：只读本机 `stock_minute_1m`（DB URL 只取 Worker 环境），前复权锚定窗口末根真实市价尺度，区间无数据时查全表 `max(trade_time)` 返回含最新分钟时间的明确错误；`missing_codes` 与费率覆盖透传；`files=[]` 纯 JSON 回传。已挂入 `worker/runner.py` `execute_job` 早分支（`nav_tracking` 后、`validate_strategy_yaml` 前）。
+- 修改后端：`app.py` 在 `api_create_job` 做 timeframe 白名单/tick 400 未开放与 1m 硬闸（默认 `QRE_MINUTE_BACKTEST_ENABLED=1` 可用 env 关；仅登录；≤10 显式 codes 禁 universe/random；≤60 自然日；强制 batch；日期显式；signal AST 预检失败 400 `minute_expr_invalid`；当日分钟 count≥20 且非 admin 403 `quota_exceeded`）。分钟写 `weight_class='light'`、`quota_pool='minute'`，`_quota_user_row` SQL 排除 minute（不占全量次数），`scope_issue` 与 `single_full` 分支对分钟关闭。`/api/results` 每项加 `timeframe`（缺省 `1d`），`/api/results/<id>/symbols` 无 tag 时返回 `summary.symbol_stats`，`api_result_summary` 对 1m 从 `chart_data.meta.data_until` 返回精确到 `HH:MM` 的截止时间。`compare.py` 返回级别字段。
+- 权限 DB：已在本地 `tushare_data` 以 postgres 给 `qre_worker_ro` 执行 `GRANT SELECT ON public.stock_minute_1m TO qre_worker_ro`，并以 `sudo -u postgres psql SET ROLE qre_worker_ro` 实测读到最新分钟行。本机 `qre-saas-worker.service` 在 inflight=0 时 `systemctl restart` 成功（新 PID 启动，轻 1+重 2 槽正常轮询公网；日志中原有“期望配置 v2 light 2”提示为历史既有配置提示，未处理）。
+- UI 显著区分：`new.html` 三入口上方新增默认展开的「回测级别」大卡（日线默认 on-daily / 分钟 on-minute 深琥珀 3px 框+警示面板与两个示例按钮 / 逐笔 disabled 虚线灰），`setTimeframeMode` 自动切 codes scope、预填示例代码、锁 batch、跨度 >59 天自动收窄到 30 天；`buildParams()` 写 `timeframe`（日线态为 `1d`，服务端落库前对 1d 剔除该键以保持旧 params 合同）。`job.html` 新增 `#tf-mode-badge` 由 `qreUpdateTfBadge` 驱动（`typeof === 'function'` 守卫兼容 Node 沙箱测试片段，summary 轮询所有访客更新；分钟紫底白字大字，日线淡紫）；`_records_scripts.html` 加分钟紫标签；help `#contract` 表加一行口径说明（help 仍 10 节/10 锚点/10 th）。
+- 全站与新页面 unslop：新 `src/quant_research_engine/gui/static/saas-unslop.css` 在 `card-class.css` 之后最后加载；覆盖表头内 `.seg-btn` 去胶囊还原纯文字表头、表格 `var(--line)` 边框与 `.num` 右对齐、硬编码 `#2563eb` 链接改品牌紫、`.chip-row .chip` 与 `.entry-tag` 圆角 6px、分页器统一 36px 控件、`.sc-toolbar` 4 列网格、指标链接 nowrap 防断词、`:focus-visible` 焦点环与 reduced-motion 适配（不含 `--card-radius`，不动卡片底色）。`showcase.html` 工具行加 `sc-toolbar` class；`app.py` showcase 指标链接切前 4 个。
+- ECS 部署与回滚点：备份目录 `/tmp/qre-minute-unslop-pre-20261224T055513Z`（10 个旧文件）与脚本回滚 `/tmp/qre-deploy-20261224T055523Z.bak`，另随后单独部署 `app.py`（回滚 `/tmp/qre-deploy-20261224T055726Z.bak`）与最终文案版 `new.html`（回滚 `/tmp/qre-deploy-20261224T055802Z.bak`）。部署后 14 个核心文件本地与 ECS SHA256 全等，随后改动的 `new.html` 文案也在 ECS `grep` 验证为 1。`qre-saas` active、Worker 本机 active。未 commit/push（工作区在 `88e2e86` 上累计含多批已部署待统一验收内容）。
+
+## 2026-12-24 RC 与付费规则专门说明页（/saas/billing-help）与独立指标页 `{#` 修复上线
+
+- 用户指令：“同样把RC、付费信息等做成专门的说明页面，便于付费用户检查。”
+- 新增 `gui/saas/billing_help.py`（`build_context` + `register_billing_help_routes`，挂载于 `app.py` 底部）与 `templates/billing_help.html`；路由 `GET /saas/billing-help` 公开 SSR。价格（`payments.PRODUCTS`）、支付 TTL（`ORDER_TTL_MINUTES`）、`rc_pricing.S_REF/RC_MIN/PRICING_VERSION`、`membership.MAX_RANDOM_UNIVERSE` 与运行时 `_get_policy`（异常回退默认常量）同源读取；渠道开关布尔状态如实展示在页头横幅（不输出密钥与名单明细）。
+- 七节内容严格按代码事实：RC 公式与基准 8205.775 来源边界 + 实时 JS 试算器（`compute_rc` 同公式含 5000 下限与 +50 舍入）；提交前/暂估/终态/异常中断四种真实页面标签文案与“当前模拟不扣费”红线；角色配额表（含 max_nav_trackings 0=无槽位说明）与 9.9 单次核销/恢复/不豁免因子数与 2000 随机上限细则；30 天续费顺延/低档买高档不叠加剩余天数/高档未到期禁买低档；下单需同意协议、30min TTL、人工凭证提交后豁免过期清扫并延至至少 +72h、金额分毫不差与单号唯一防重；订单 6+1 状态标签与不可退红线、Native 原路退款保留原退款单号与撤销后按其余有效单恢复会员、manual 人工核对退回路径；6 条 FAQ 与会员中心直达按钮。
+- 入口与 SEO：`membership.html` 页头右上「RC 与付费说明」按钮、`help.html` 底部行动卡加说明链接（不动 10 节/10 锚点/10 th 契约）、`base.html` 「更多功能」下拉加「RC与付费说明」并纳入 `morePrefixes` 高亮、静态 `sitemap.xml` 加 URL。
+- 顺带修复已上线事故：上一轮部署带上了本地后来才修好的 `indicator_detail.html` 旧版本（`@media(...){#indicator-detail-page` 中 `{#` 被 Jinja 当注释起始导致独立指标详情 SSR 500，公网实测 HTTP=500）。本轮用高特异性空格 `{ #` 修复后**随本批一起部署**，公网独立指标详情页恢复 HTTP=200（含中文名与关联经典策略区块）。新增流程防线：对 10 个相关模板用 Jinja `env.get_template` 做编译解析全过才部署。
+- 测试 `tests/test_billing_help_page.py`（2 例：同源数值与规则关键词/入口与 sitemap 与 help 10 节完整）；相关模板/守卫/help/对比/peek 批次 **121 passed / 14 skipped**。
+
+## 2026-12-24 追加：指标速查浮窗与顶栏四按钮精简（已部署公网待验收，未 commit）
+
+- `indicator_catalog.py` 新增 `GET /api/saas/indicators/peek`（`kind=detail|ambiguous`、空 key 400、未知 404，refs 与 SSR 反查同源）；`indicator_library.html` 中文名链接改 `.ind-peek-link`（左键浮窗、中键/Ctrl 独立页），前置浮窗（780px 上限、max-height 84vh、body 内滚动、`[hidden]` 显式防覆盖规则），支持 ESC/遮罩/关闭按钮、焦点归还与 body overflow 恢复，窗内变体/相关指标原地加载、关联策略与完整详情页新标签打开。`indicator_library.html` 与 `indicator_detail.html` 修复全站移动端 `.tbl{display:block}` 把首列挤成逐字竖排的问题（高特异性 `display:table` + 固定首列宽 + `word-break`）。`help.html` `#factors` 行文案同步浮窗与入口路径。
+- `base.html` 顶栏 `.mainnav` 可见项精简为 4 个且顺序为 `新建策略 → 个人中心 → 使用说明 → 更多功能`（`#nav-profile` 改为常驻 `display:flex`；`tt-btn` 保留在 `<nav>` 内 CSS 隐藏满足夜间脚本不注入悬浮钮契约）。非核心入口收进 `#more-dropdown`：市场看板、指标速查库、回测对比、股票池、经典策略、我不是股神；`#profile-dropdown` 移除回测对比、纳入 `nav-login`（游客显示）与 `nav-logout`（默认 display:none，登录后 flex）。双下拉共用 `controls` 互斥逻辑，点外部/ESC 关闭并归还焦点；当前页属更多功能子路径时 `#nav-more` 高亮 `active`。
+- 本批部署 5 文件：`indicator_catalog.py`、`indicator_library.html`、`indicator_detail.html`、`base.html`、`help.html`。ECS 回滚备份 `/tmp/qre-peek-header-pre-20261224T045345Z` 与脚本备份 `/tmp/qre-deploy-20261224T045347Z.bak`；inflight=0 时部署重启 `qre-saas`（active，MainPID 1031135），5 文件本地与 ECS SHA256 全等。
+- 本地预览：18092（游客态，含真实快照/成员/演示经典策略数据）与 18093（SAAS_AUTH_BYPASS=1 登录态界面预览，共享只读不写）。
+
+## 2026-12-24 板块下钻详情、使用说明同步与指标速查库双向关联（已部署公网待验收，未 commit）
+
+> 合同：`change_requests/CR-2026-12-24_board_drilldown_and_indicator_library.md`。当前 HEAD 为已推送的基线 `88e2e86`；工作区未提交内容 = 上一轮 unslop 两模板精修 + 本轮新功能（均已部署 ECS 同一工作版本，未经用户本轮验收不 commit/push）。
+
+- 后端与数据表：
+  - `market_boards.py` 增 `market_board_items` 表（PK `(item_type,item_key)`，item_type ∈ `industry`/`pool`，app 自建 owner=aguhuice；`cloud_schema.sql` 同步 DDL+GRANT）与纯函数 `build_member_item_payload`/`summarize_members`；路由 `POST /api/saas/internal/market-boards/items`（worker token 鉴权、1~30 项/批、总包≤2MiB、同事务 `trade_date` 单调 upsert、清缓存）、公开读 `GET /api/saas/boards/item?type=&key=`（60s 缓存、未找到 404）、SSR 独立详情页 `GET /saas/board-detail?type=&key=`（`board_detail.html`，query 传 key 兼容中文/冒号/斜杠，未找到 HTTP 404 渲染提示页）。
+  - 新模块 `gui/saas/indicator_catalog.py`：`build_catalog`（读 `metadata.json` 907 项 + `factor_registry.load_registry()` 补 family/params/price_basis/core/common，缓存 300s，含 `token_to_canonical` 默认 close/core 优先与 `by_column` 同名多价格口径变体索引；行情字段精确单位 `vol=手/amount=千元`）；`canonicals_from_yaml`（精确标识符 token 正则交集，不误配 `ema_500`）；`register_indicator_routes`：`GET /saas/factors`（`indicator_library.html`，907 行 SSR + 搜索/分类/常用筛选/首屏前 60 展开全部）、`GET /saas/factors/<path:key>`（`indicator_detail.html`：字段标注/口径参数/同名变体互链/YAML 示例/关联经典策略反链；纯唯一 column 301 到 canonical，多口径 column 200 消歧页，未知 404）；`indicator_sitemap_urls` 供 `seo_sitemap` 动态追加 907 个 URL。
+  - `app.py`：`_showcase_items` SQL 增 `s.yaml AS strategy_yaml`，每个 verified item 增量返回 `indicators`（前 6 个）与 `indicator_count`，完整映射写入 `app.extensions["showcase_strategy_canonicals"]`；`seo_sitemap` 追加指标 URL；底部挂载 `showcase_items_loader = _showcase_items` 与 `register_indicator_routes`。
+  - `scripts/push_market_boards.py` 增 `--with-items`、`build_item_entries`（51 交易日 `stock_daily` 面板 + 复用 `compute_member_metrics` 算全部 industry 与看板可见 concept 池成员指标）与 `push_items_batches`（20 项/批 POST）；`deploy/scheduling/barometer-boards.conf` ExecStartPost 更新为 `--board market_risk --with-items` 并已重装到 `/etc/systemd/system/qre-barometer.service.d/boards.conf`（daemon-reload 完成）。
+- 前端模板（均已部署 ECS）：`market_boards.html`（unslop 版式 + 三张表 `tr[data-itype]` 事件委托手风琴内联展开成分明细：过滤、复制全部代码、独立板块页链接、收起，同表只开一行；顶部加指标速查入口）；`showcase.html`（SSR 与 JS `renderShowcase` 同步在策略名单元格渲染前 6 个 `.sc-ind-line` 指标链接，`onclick="event.stopPropagation()"` 防行点击冒泡，工具栏加指标速查入口）；`help.html`（新增 `#boards/#compare/#factors` 三节插在 `#attribution` 与 `#replay` 之间、侧栏锚点同序插入，`help-nav.js` 无需改动自动驱动；底部加指标库链接）。
+- 使用说明契约测试更新：`tests/test_saas_help_copy.py`（锚点元组扩为 10 个，th=10、help-sec=10）与 `tests/test_saas_help_nav.py`（侧栏锚点=10 并逐一断言页面存在对应 `id`）因用户要求扩充栏目而合法更新（原硬编码 7），其余 help 测试未改。
+
+## 2026-12-24 Compare 与市场看板 unslop 去 AI 化 UI 精修（已部署公网待验收，未 commit）
+
+- 前一批基线已获用户“批准通过”并已提交推送：**`88e2e86`**（`feat(saas): 新增回测横向对比与市场看板并修复风向标空值`，27 文件，origin/perf/backtest-10x）。本批 unslop 是在干净基线之上的独立改动。
+- 调用 `design-taste-frontend`（Anti-Slop）技能，遵循其 Redesign-Preserve 约束：不改 URL slug、导航文案（`市场看板`、`回测对比`）、表单字段/ID、品牌紫与全站 token、不动其它页面组件；技能明确“dashboard/数据表只取适配条款”，R-UI-001 的 `tip-trigger` 与全站表格空值占位 `—` 按项目规则保留。
+- 只改两个模板（其它文件零改动）：
+  - `src/quant_research_engine/gui/saas/templates/job_compare.html`：拆 4 个输入小方框为 1 行 4 列纯 label+input（≤1024px 2 列、≤768px 2 列紧凑）；重叠横幅去掉紫底条与白 pill，改为黑顶线+浅底线的纯文本 meta 栏；指标列数字全部右对齐、表头底线 2px；最优格去掉紫底补丁改紫色加粗字；折线由紫/琥珀/青多色相改为单系紫色阶 `['#4A3A78','#6750A4','#8B7FBE','#B7A6E8']` + 中性灰 `#6F6879` 虚线基准；去掉 `#id · date` 的 `·` 分隔符与套话副标题，状态成功改平静墨色不刷亮绿，按钮文案收敛为「开始对比/填入示例/复制链接」。
+  - `src/quant_research_engine/gui/saas/templates/market_boards.html`：大号实心紫圆角 Tab 改为下划线 Tab 栏（hairline 底边 + active 2px `var(--lav)`）；4 个 KPI 去掉边框小方盒改细分隔线分栏 + tabular-nums 大数字（字重 600）；信息 pill 串改细线键值栏（`.mb-kv`）；去掉每行行业前的彩色圆点，行业状态改纯文字「正常/关注/预警」，总预警改唯一一处左色条状态字（`.mb-status`）；右侧宽度统计卡去小方盒改 hairline 左右键值行；柱图去圆角、色阶统一 `#4A3A78/#B7A6E8`；去掉右上按钮装饰箭头 `→`。
+- 本地验证：新增+模板 node 语法/静默/灰字守卫 **72 passed / 14 skipped**；重启本地隔离预览 18092 后 Chromium `audit.py` 复跑：`pageerrors=[]`、`http_5xx=[]`、三页移动端 `scrollWidth=375=innerWidth`，截图已重生成并人工看图确认（`.tmp/boards-compare-ux/compare_4_desktop.png`、`risk_desktop.png`、`mom_desktop.png`、`compare_mobile.png`）。
+- ECS 部署：部署前确认在途回测/上传任务数为 0；模板回滚备份 `/tmp/qre-unslop-pre-20261223T174910Z`，脚本回滚副本 `/tmp/qre-deploy-20261223T174909Z.bak`；`deploy-ecs.sh` 仅重启 `qre-saas`，active、MainPID 1012826；两模板本地与 ECS SHA256 相等，公网 `/saas/compare` 含 `cmp-meta-bar`、`/saas/market-boards` 含 `mb-kv` 且不再含 `mb-pill`，`/api/saas/market-boards/market_risk` 数据正常（83.41）。`sw.js` 为纯 fetch 透传无 HTML 缓存，用户普通刷新页面即见新版。
+- 状态：**已部署公网，未 commit/push**（R-DEPLOY-001 待用户对 unslop 视觉人工验收后再提交）。若回滚仅将 `/tmp/qre-unslop-pre-20261223T174910Z/` 两文件 `sudo install` 回原模板路径并重启 `qre-saas` 即可（基线 `88e2e86` 不受影响）。
+
 ## 2026-12-23 回测横向对比 Compare 与市场看板公网化（已部署公网，已获人工验收并提交）
 
 - 合同：`change_requests/CR-2026-12-23_compare_and_market_boards.md`，实施计划见 `08_IMPLEMENTATION_BRIEF.md` 顶部；用户指令“先完善功能和UI设计，然后再上公网”，按 R-DEPLOY-001 已测试、部署公网并首次推送真实快照，**已获用户人工验收通过并授权提交（2026-12-24）**。

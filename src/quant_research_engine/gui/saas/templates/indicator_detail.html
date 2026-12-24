@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+{% block title %}{% if v %}{{ v.zh }}（{{ v.column }}）{% elif ambiguous %}列名口径消歧{% else %}未找到指标{% endif %} · 指标速查库{% endblock %}
+{% block description %}{% if v %}{{ v.zh }}（字段 {{ v.column }}）的数据库表位置、计算口径、参数、价格基准、策略引用方式及引用它的经典策略回测。{% else %}在指标速查库中查找指标的精确中文标注与计算口径。{% endif %}{% endblock %}
+{% block body %}
+<style>
+.id-nav{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.id-title{margin:0 0 8px;font-size:28px}
+.id-code-inline{font-family:ui-monospace,Consolas,monospace;font-size:18px;color:var(--ink);font-weight:500;margin-left:6px}
+.id-kv-table td:first-child{width:210px;font-weight:600;color:var(--ink)}
+.id-body{font-size:16px;color:var(--ink);line-height:1.75;margin:0 0 12px}
+.id-pre{background:var(--tint);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:14px 16px;font-family:ui-monospace,Consolas,monospace;font-size:15px;overflow-x:auto;white-space:pre-wrap;margin:0 0 12px}
+.id-variant-list{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.id-rel{display:flex;gap:10px 22px;flex-wrap:wrap}
+#indicator-detail-page .ind-code,#indicator-detail-page .id-body,#indicator-detail-page td{overflow-wrap:anywhere;word-break:break-word}
+#indicator-detail-page table.id-kv-table{display:table;table-layout:fixed;width:100%}
+#indicator-detail-page .id-pre{max-width:100%;word-break:break-word}
+.id-rel a{font-size:15.5px}
+.id-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.id-pos{color:var(--up)}.id-neg{color:var(--down)}
+@media(max-width:640px){ #indicator-detail-page .id-kv-table td:first-child{width:104px}.id-title{font-size:23px}.id-code-inline{display:block;margin:6px 0 0}}
+</style>
+<div class="wrap" id="indicator-detail-page">
+  <div class="id-nav">
+    <a class="inl" href="/saas/factors">返回指标速查库</a>
+    <div class="row" style="flex-wrap:nowrap;gap:8px">
+      <a class="btn btn-ghost" href="/saas/showcase">经典策略</a>
+      <a class="btn btn-ghost" href="/saas/help#factors">使用说明</a>
+    </div>
+  </div>
+
+  {% if v %}
+  <h1 class="id-title">{{ v.zh }}<span class="id-code-inline">{{ v.column }}</span></h1>
+  <div class="id-actions" style="margin-bottom:16px">
+    <button type="button" class="btn btn-ghost" data-copy="{{ v.column }}">复制列名</button>
+    <button type="button" class="btn btn-ghost" data-copy="{{ v.canonical }}">复制完整标识</button>
+    <span id="id-copy-msg" class="id-body" style="margin:0"></span>
+  </div>
+
+  <section class="card">
+    <h2>数据库字段标注</h2>
+    <table class="tbl id-kv-table">
+      <tbody>
+        <tr><td>中文标注</td><td>{{ v.zh }}</td></tr>
+        <tr><td>物理列名</td><td class="ind-code">{{ v.column }}</td></tr>
+        <tr><td>数据库表</td><td class="ind-code">{{ v.table }}</td></tr>
+        <tr><td>完整唯一标识</td><td class="ind-code" style="word-break:break-all">{{ v.canonical }}</td></tr>
+        <tr><td>所属分类</td><td>{{ v.group_label }}</td></tr>
+        <tr><td>输入价格 / 序列口径</td><td>{{ v.price_basis_zh }}</td></tr>
+        <tr><td>量纲与单位</td><td>{{ v.unit_label }}</td></tr>
+        {% if v.precision is not none or v.axis is not none %}<tr><td>显示精度 / 坐标轴类型</td><td>{{ v.precision if v.precision is not none else '—' }} 位小数 / {{ v.axis or 'value' }}</td></tr>{% endif %}
+        <tr><td>常见别名</td><td>{{ v.alias_text }}</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>计算口径与参数说明 <button type="button" class="tip-trigger" data-tip="说明依据因子注册表的中文释义、指标族与参数元数据整理；Alpha101/191 等合成因子的逐项算子公式以因子计算库实现为准，本页不凭空改写公式常数。" aria-label="口径说明来源">?</button></h2>
+    <p class="id-body">{{ v.description }}</p>
+    <div style="overflow-x:auto"><table class="tbl">
+      <thead><tr><th style="width:180px">参数项</th><th>取值</th></tr></thead>
+      <tbody><tr><td>计算参数</td><td class="ind-code">{{ v.param_text }}</td></tr></tbody>
+    </table></div>
+    {% if v.variants %}
+    <h3 style="margin:18px 0 6px">同列名的其他计算口径版本</h3>
+    <p class="id-body">数据库中同名指标按不同输入价格序列计算了多个版本，回测引用列名相同时请注意引擎/目录默认口径：</p>
+    <div class="id-variant-list">
+      {% for vt in v.variants %}<a class="inl" href="{{ vt.url }}">{{ vt.zh }}（输入基准：{{ vt.price_basis_zh }}）</a>{% endfor %}
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2>在策略中引用该指标 <button type="button" class="tip-trigger" data-tip="YAML 表达式中直接书写物理列名（本页上方「复制列名」即可粘贴），支持 shift() 等引擎内置时序函数。自然语言入口则可以直接说中文名或常见别名，编译器会先按注册表做确定性映射。若同列名有多个价格基准变体，默认映射到常用收盘价口径。" aria-label="策略引用指标方式">?</button></h2>
+    <pre class="id-pre"><code>{{ v.yaml_example }}</code></pre>
+    <p class="id-body">自然语言示例：直接描述「当{{ v.zh }}满足某阈值或交叉条件时买入」并试跑冒烟回测确认买卖点。</p>
+  </section>
+
+  <section class="card">
+    <h2>关联经典策略（{{ refs|length }}） <button type="button" class="tip-trigger" data-tip="由服务端扫描公开展示（verified）经典策略的最终 YAML，提取信号与数据字段表达式中的精确标识符并与指标目录匹配自动反查，随经典策略库更新同步，非人工维护标签。" aria-label="关联策略生成口径">?</button></h2>
+    {% if refs %}
+    <div style="overflow-x:auto">
+      <table class="tbl">
+        <thead><tr><th>经典策略</th><th class="num" style="text-align:right">总收益率</th><th class="num" style="text-align:right">超额收益（VS 上证）</th></tr></thead>
+        <tbody>
+          {% for r in refs %}
+          <tr>
+            <td><a class="inl" style="font-weight:600" href="/saas/jobs/{{ r.job_id }}">{{ r.title }}</a></td>
+            <td class="num" style="text-align:right">{{ '%+.2f%%'|format(r.total_return * 100) if r.total_return is not none else '—' }}</td>
+            <td class="num {{ 'id-pos' if r.excess_return and r.excess_return > 0 else 'id-neg' if r.excess_return and r.excess_return < 0 else '' }}" style="text-align:right">{{ '%+.2f%%'|format(r.excess_return * 100) if r.excess_return is not none else '—' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="id-body">当前公开展示的经典策略暂未直接引用该字段；你可以前往新建策略页用它组合自己的策略。</p>
+    <a class="btn btn-ghost" href="/saas/new">去新建策略</a>
+    {% endif %}
+  </section>
+
+  {% if related %}
+  <section class="card">
+    <h2>同分类其他指标（{{ v.group_label }}）</h2>
+    <div class="id-rel">
+      {% for o in related %}<a class="inl" href="{{ o.url }}">{{ o.zh }} <span class="ind-code">({{ o.column }})</span></a>{% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  {% elif ambiguous %}
+  <section class="card">
+    <h1 class="id-title" style="font-size:23px">列名「{{ ambiguous[0].column }}」对应多个计算口径版本</h1>
+    <p class="id-body">数据库为该指标按不同输入价格序列分别计算并落库了多列。请选择你要查看的具体口径版本进入详情（也可以在策略表达式里直接使用列名，由引擎默认口径执行）：</p>
+    <div style="overflow-x:auto"><table class="tbl" style="min-width:560px">
+      <thead><tr><th>输入价格基准</th><th>中文名称</th><th>完整唯一标识</th><th>操作</th></tr></thead>
+      <tbody>
+        {% for o in ambiguous %}
+        <tr>
+          <td>{{ o.price_basis_zh }}</td>
+          <td>{{ o.zh }}</td>
+          <td class="ind-code">{{ o.canonical }}</td>
+          <td><a class="inl" style="font-weight:600" href="{{ o.url }}">查看详情</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table></div>
+  </section>
+
+  {% else %}
+  <section class="card">
+    <h1 class="id-title" style="font-size:23px">未找到该指标</h1>
+    <p class="id-body">指标速查库中没有与该链接或列名精确匹配的注册指标。请返回速查库按中文名、别名或列名模糊搜索；若库内确实缺少该指标，可提交新因子申请。</p>
+    <div class="id-actions">
+      <a class="btn btn-primary" href="/saas/factors">返回指标速查库</a>
+      <a class="btn btn-ghost" href="/saas/factor-request">申请新因子</a>
+    </div>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function(){
+  'use strict';
+  document.querySelectorAll('[data-copy]').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var txt = btn.getAttribute('data-copy');
+      var msg = document.getElementById('id-copy-msg');
+      if (navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(txt).then(function(){
+          msg.textContent = '已复制：' + txt;
+        }, function(){
+          msg.textContent = '复制未授权，请手动选择复制：' + txt;
+        });
+      } else {
+        msg.textContent = txt;
+      }
+    });
+  });
+})();
+</script>
+{% endblock %}

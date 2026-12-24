@@ -1,3 +1,17 @@
+### 2026-12-24（晚于同日上午决定）: 分钟回测撤下真实执行，仅保留网站结构分离与建设页（QRE-MINUTE-UI-ONLY）
+
+- Decision: 取代当天上午的 `QRE-MINUTE-ENGINE-PHASE1`（分钟真实内测入公网）决策。用户明确叫停分钟回测上公网具体进程：分钟目前只是未来意图，仍需先解决数据源与回测鲁棒性问题；现阶段只做网站 UI 和结构区分，让分钟与日线分开，分钟只留建设页面而不真实上线。
+- 硬关闭实现：`api_create_job` 对 `timeframe == '1m'` 在任何用户鉴权/配额写库/环境开关判断之前直接返回 **403 `minute_under_construction`**（关闭 env 开关逻辑影响，恒硬关闭）；`worker/runner.py` 已删除 `minute_runner` 调用分支并重启本机生产 `qre-saas-worker.service`（进程启动时间晚于文件修改时间，公网 DB `quota_pool='minute'` 行数为 0）。`minute_engine.py` 等文件保留在仓库仅作未挂载的研发原型参考，不在生产调用链。
+- UI 结构：新建策略页恢复纯日线 `buildParams`（无 `timeframe` 参数），仅放一条纯日线标识与指向 `/saas/minute` 的入口条；独立建设页 `/saas/minute`（`minute_roadmap.html`）只展示对照表、未来工作台区块规划与四阶段建设进度，无可提交表单；入口在「更多功能」下拉「分钟回测（建设中）」。
+- 防误开测试锁：`tests/test_minute_saas_integration.py` 断言即使 `QRE_MINUTE_BACKTEST_ENABLED=1` 匿名/用户提交 1m（含 smoke）仍恒 403 且 `jobs` 表 0 行，并以静态断言锁定 `worker/runner.py` 不含 `minute_runner` 调用。除非用户未来明确批准并完成阶段 1/2 验收，任何 agent 不得移除上述硬关闭。
+
+### 2026-12-24: 分钟回测独立撮合内核与日线硬隔离，前复权锚定市价尺度（QRE-MINUTE-ENGINE-PHASE1）
+
+- Decision: 分钟回测绝不直接套用日线 `SingleSymbolVectorized`（其 `holding_days` 按 bar 序号相减且不能保障按交易日 T+1 锁仓，塞分钟 bar 会把持仓 5 日变成 5 分钟并发生 T+0）。新写独立纯内核 `portfolio/minute_engine.py` + AST 规则 `strategies/minute_rules.py`，Worker 在 `execute_job` 早期按 `params.timeframe=='1m'` 分支，日线缺省 `1d` 且不往默认日线 `params` 多写 `timeframe` 键（保护既有持久化参数合同与测试断言）。
+- Decision: 连续价格采用**前复权锚定窗口末根 bar 的真实市价尺度**（非后复权累计因子）：实测茅台后复权价逾万元/股会导致 10 万元本金买不起一手 100 股出现 0 成交假象；前复权保持连续除权无跳空且手数/最低佣金对应真实价格量级，并记录 `skipped_buys_cash` 区分“无信号”与“资金不足”。
+- Decision: 分钟任务 `quota_pool='minute'`、`weight_class='light'`，`_quota_user_row` 显式排除 minute，故不占日线全量次数、不触发也不消耗 9.9 单次券；每日内测上限 20 次单独计数。结果纯 JSON `files=[]` 回传走服务端既有 `result/meta` 空清单直落 completed（零 DDL、零文件上传）；一期个股按股统计由 `summary.symbol_stats` 提供，不做分钟 K 单股回放文件。
+- Decision: 全站 unslop 走独立最后加载的 `static/saas-unslop.css` 收敛视觉样式，**不修改 `--card-radius` 24px 卡片合同、`card-class.css`、冻结字号与行高**；不改 DOM ID 与 JS 逻辑契约。
+
 ### 2026-12-23: 8080 能力公网化走“功能移植 + 本机快照单向推送”，绝不暴露 8080 本体（QRE-BOARDS-COMPARE-SYNC）
 
 - Decision: 8080 管理台留在本地不对外的既有边界不变。公网回测对比 Compare 直接在 ECS 读取自身 `results` 闭环；大盘风险风向标与聚类动量因数据在本机行情库，采用本机日更完成后 `scripts/push_market_boards.py` 推送压缩 JSON 到 ECS `market_board_snapshots`（`X-Worker-Token` 鉴权、`source_date` 单调不回滚、同日期可重推修正），公网 `/saas/market-boards` 与 `/api/saas/market-boards/<board>` 只读快照。

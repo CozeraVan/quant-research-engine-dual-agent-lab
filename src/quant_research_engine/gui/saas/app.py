@@ -589,6 +589,7 @@ def _quota_user_row(conn, uid: int):
     used = conn.execute(
         text("SELECT count(*) FROM jobs WHERE user_id=:uid AND kind='full' "
              "AND created_at >= :start AND quota_pool IS DISTINCT FROM 'single' "
+             "AND quota_pool IS DISTINCT FROM 'minute' "
              + ("AND quota_pool='large'" if tier in metering.FULL_SCALE_CYCLES else "")),
         {"uid": uid, "start": start},
     ).scalar_one()
@@ -1849,10 +1850,12 @@ def create_saas_app() -> Flask:
         tree = ET.parse(SHARED_STATIC_DIR / "sitemap.xml")
         root = tree.getroot()
         urls = {element.findtext(f"{{{namespace}}}loc") for element in root}
+        from quant_research_engine.gui.saas import indicator_catalog as _ind_sm
+
         for loc, lastmod in [("https://www.aguhuice.com/saas/showcase", None)] + [
             (f"https://www.aguhuice.com/saas/jobs/{item['job_id']}", item["data_until"])
             for item in _showcase_items_or_empty()
-        ]:
+        ] + [(u, None) for u in _ind_sm.indicator_sitemap_urls(app)]:
             if loc in urls:
                 continue
             element = ET.SubElement(root, f"{{{namespace}}}url")
@@ -1928,7 +1931,7 @@ def create_saas_app() -> Flask:
             rows = conn.execute(
                 text(
                     "SELECT sc.job_id, sc.title, sc.subtitle, sc.sort_order, "
-                    "s.name AS strategy_name, j.created_at, j.params, "
+                    "s.name AS strategy_name, s.yaml AS strategy_yaml, j.created_at, j.params, "
                     "r.summary, r.chart_data->'metrics' AS chart_metrics, r.data_until" + contract_col +
                     " FROM showcase sc "
                     "JOIN jobs j ON j.id = sc.job_id "
@@ -1938,6 +1941,10 @@ def create_saas_app() -> Flask:
                     "ORDER BY sc.sort_order, sc.job_id"
                 )
             ).mappings().all()
+            from quant_research_engine.gui.saas import indicator_catalog as _ind_cat
+
+            _cat = _ind_cat.build_catalog(app)
+            _full_map: dict[int, list[str]] = {}
             items = []
             for row in rows:
                 contract = contract_view(row["job_id"], row.get("result_result_contract"),
@@ -1963,8 +1970,13 @@ def create_saas_app() -> Flask:
                     data_until = _jsonable(daily_rows[-1]["trade_date"])
                 else:
                     data_until = _jsonable(row["data_until"])
+                _canons = _ind_cat.canonicals_from_yaml(row.get("strategy_yaml") or "", _cat["token_to_canonical"])
+                _full_map[int(row["job_id"])] = _canons
+                _views = [_cat["by_canonical"][c] for c in _canons]
                 items.append({
                     "job_id": row["job_id"], "title": row["title"], "subtitle": row["subtitle"],
+                    "indicators": [{"column": v["column"], "zh": v["zh"], "url": v["url"]} for v in _views[:4]],
+                    "indicator_count": len(_views),
                     "strategy_name": row["strategy_name"],
                     "date_start": summary.get("date_start") or params.get("start"),
                     "date_end": summary.get("date_end") or params.get("end"),
@@ -1975,6 +1987,7 @@ def create_saas_app() -> Flask:
                     "tracking_since": tracking_since, "tracking_days": len(daily_rows),
                     "result_contract": dict(contract, data_until=data_until),
                 })
+        app.extensions["showcase_strategy_canonicals"] = _full_map
         return items
 
     def _showcase_json_ld(items: list[dict[str, Any]]) -> dict[str, Any]:
@@ -4159,6 +4172,20 @@ def create_saas_app() -> Flask:
         if not isinstance(params_raw, dict):
             return jsonify({"ok": False, "error": "params 须为对象"}), 400
         params_raw = sanitize_job_params(params_raw)
+        from quant_research_engine.strategies import minute_rules as _mrules
+
+        timeframe = _mrules.normalize_timeframe(params_raw.get("timeframe"))
+        if timeframe not in _mrules.SUPPORTED_TIMEFRAMES:
+            return jsonify({"ok": False, "code": "timeframe_invalid",
+                            "error": f"不支持的回测级别 {timeframe}（当前开放日线 1d 与分钟 1m）"}), 400
+        if timeframe == _mrules.TIMEFRAME_TICK:
+            return jsonify({"ok": False, "code": "timeframe_not_open",
+                            "error": "逐笔（Tick）级别回测尚未开放：当前公网默认日线回测，分钟级内测已上线，逐笔在后续阶段接入。"}), 400
+        # 默认日线不写入额外 params 键以保持既有持久化参数合同不变；读取端统一按缺省 1d 处理
+        if timeframe == "1d":
+            params_raw.pop("timeframe", None)
+        else:
+            params_raw["timeframe"] = timeframe
         hard_scope_issue = membership.validate_scope_params(params_raw)
         if hard_scope_issue:
             return jsonify({"ok": False, "error": hard_scope_issue}), 400
@@ -4216,8 +4243,13 @@ def create_saas_app() -> Flask:
                 ).first()
             if existing is not None:
                 return jsonify({"ok": True, "job_id": existing.id, "deduped": True})
+        if timeframe == _mrules.TIMEFRAME_MINUTE:
+            # 用户 2026-12-24 决定：分钟回测仅做 UI/结构规划与建设页展示，暂不开放真实入队执行。
+            return jsonify({"ok": False, "code": "minute_under_construction",
+                            "error": "分钟级回测专区正在建设中（需先解决分钟数据源更新链与撮合鲁棒性验证），暂未开放真实回测；请使用日线回测。"}), 403
+
         single_run_available = False
-        if uid is not None and kind == "full":
+        if uid is not None and kind == "full" and timeframe == "1d":
             from quant_research_engine.gui.saas import payments
             with engine.connect() as conn:
                 single_run_available = payments.single_run_balance(conn, uid)["remaining"] > 0
@@ -4346,7 +4378,7 @@ def create_saas_app() -> Flask:
                         pol, quota_row["used_today"], quota_row["role"] == "admin"):
                     limit = int(pol.get("daily_full_limit") or 0)
                     quota_error = f"当前账号本周期可回测 {limit} 次（已用完），下个周期恢复"
-                if kind == "full" and (scope_issue or quota_error):
+                if kind == "full" and timeframe == "1d" and (scope_issue or quota_error):
                     from quant_research_engine.gui.saas import payments
                     entitlement = conn.execute(text(
                         "SELECT order_id FROM membership_entitlements "
@@ -5699,6 +5731,7 @@ def create_saas_app() -> Flask:
                     symbol_count = params.get("random_n")
             items.append({
                 "job_id": row["id"],
+                "timeframe": (row["params"] or {}).get("timeframe") or "1d",
                 "strategy_name": row["strategy_name"],
                 "status": row["status"],
                 "date_start": params.get("start"),
@@ -5774,7 +5807,11 @@ def create_saas_app() -> Flask:
                             "created_at": row["strategy_created_at"],
                         }),
                         "summary": _jsonable(row["result_summary"]),
-                        "data_until": _jsonable(row["result_data_until"]),
+                        "data_until": _jsonable(
+                            (((row["result_chart_data"] or {}).get("meta") or {}).get("data_until") or row["result_data_until"])
+                            if str((row["result_summary"] or {}).get("timeframe") or "1d") == "1m"
+                            else row["result_data_until"]
+                        ),
                         # QRE-SAAS-RESULT-CONTRACT-001：合同版本/口径/验证状态随摘要增量返回
                         "result_contract": _contract_of(row),
                         # P0-9（CR-2026-11-03 §8.5）：回传完整性元数据（truncated 等）；
@@ -5838,6 +5875,10 @@ def create_saas_app() -> Flask:
             return err
         tag = (row["result_chart_data"] or {}).get("tag_analysis")
         if not tag:
+            mstats = (row["result_summary"] or {}).get("symbol_stats")
+            if isinstance(mstats, list) and mstats:
+                return jsonify({"ok": True, "job_id": job_id, "symbols": _jsonable(mstats),
+                                "timeframe": "1m"})
             return jsonify({"ok": False, "error": "无归因数据"}), 404
         # 跨层按股合并（与 saas 结果页贡献榜同口径）
         by_symbol: dict[str, Any] = {}
@@ -6925,6 +6966,20 @@ def create_saas_app() -> Flask:
     from quant_research_engine.gui.saas import market_boards as market_boards_mod
 
     market_boards_mod.register_market_board_routes(app)
+
+    # 指标速查库与经典策略双向关联（loader 返回公开 verified 列表并刷新完整映射）
+    app.extensions["showcase_items_loader"] = _showcase_items
+    from quant_research_engine.gui.saas import indicator_catalog as indicator_mod
+
+    indicator_mod.register_indicator_routes(app)
+
+    from quant_research_engine.gui.saas import billing_help as billing_help_mod
+
+    billing_help_mod.register_billing_help_routes(app)
+
+    @app.get("/saas/minute")
+    def minute_roadmap_page():
+        return render_template("minute_roadmap.html")
 
     return app
 

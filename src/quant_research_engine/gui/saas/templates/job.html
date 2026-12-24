@@ -11,6 +11,7 @@
 <div class="container">
   <h1>回测结果 <span class="opt">任务 #{{ job_id }}</span></h1>
   <p class="brief-line" style="font-size:15.5px;color:var(--ink);margin:12px 0 16px">📄 <span id="brief-text">{% if seo_result %}策略：{{ seo_result.strategy_name }}{% else %}加载中…{% endif %}</span></p>
+<div style="margin:-6px 0 14px"><span id="tf-mode-badge" style="display:inline-block;padding:5px 14px;border-radius:6px;background:var(--tint);color:var(--lav-deep);font-weight:700;font-size:15px;border:1px solid var(--line)">日线回测（1d）</span></div>
   <div class="meta-chips" id="meta-chips"></div>
 
   <div class="panel hidden" id="guest-note" style="border-color:#d97706;background:#fef9ec">
@@ -1430,6 +1431,7 @@ async function poll(){
     });
     if (epoch !== pollEpoch) return;
     const resp = result.resp, data = result.data;
+    if (data && data.summary && typeof qreUpdateTfBadge === 'function') qreUpdateTfBadge(data.summary.timeframe);
     const badge = document.getElementById('job-badge');
 
     if (resp.status === 409){
@@ -1949,6 +1951,16 @@ function renderResourceUsage(ru){
   return ru.state === 'final';
 }
 
+function qreUpdateTfBadge(tf){
+  const b = document.getElementById('tf-mode-badge');
+  if (!b) return;
+  const isM = String(tf || '1d') === '1m';
+  b.textContent = isM ? '分钟级回测 · 1m K线（按分钟 bar 撮合，非日线）' : '日线回测（1d）';
+  b.style.background = isM ? 'var(--lav)' : 'var(--tint)';
+  b.style.color = isM ? '#fff' : 'var(--lav-deep)';
+  b.style.borderColor = isM ? 'var(--lav)' : 'var(--line)';
+  b.style.fontSize = isM ? '16px' : '15px';
+}
 function initResourceUsageCard(){
   if (!saasToken()) return;
   const tick = async () => {
@@ -1957,6 +1969,7 @@ function initResourceUsageCard(){
       if (!resp.ok) return false;
       const data = await resp.json();
       if (!data.ok || !data.job) return false;
+      if (typeof qreUpdateTfBadge === 'function') qreUpdateTfBadge(data.job.params && data.job.params.timeframe);
       return renderResourceUsage(data.job.resource_usage);
     } catch (e) {
       // 资源卡为附加只读信息，接口暂不可用时保持隐藏，不影响回测主流程。

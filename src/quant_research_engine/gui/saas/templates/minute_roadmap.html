@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% block title %}分钟回测专区（建设中） · 日线与分钟独立规划{% endblock %}
+{% block description %}A股分钟级回测独立专区建设说明：分钟回测与日线回测的结构边界、量级差异、未来工作台页面结构规划与上线前必须解决的数据源与撮合鲁棒性问题。当前暂未开放真实分钟回测。{% endblock %}
+{% block body %}
+<style>
+.mr-head{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:14px}
+.mr-head h1{margin:0}
+.mr-banner{border-top:3px solid #B4761F;border-bottom:1px solid var(--line);background:#FBF4E8;padding:14px 18px;color:var(--ink);margin-bottom:18px;font-size:16px;line-height:1.7}
+.mr-status{display:inline-block;padding:3px 10px;border-radius:6px;background:#B4761F;color:#fff;font-weight:700;font-size:14px;margin-right:8px}
+.mr-actions{display:flex;gap:10px;flex-wrap:wrap}
+.mr-table td:first-child{font-weight:600;color:var(--ink)}
+.mr-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.mr-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.mr-block{border:1px solid var(--line);border-left:3px solid var(--lav);border-radius:6px;padding:14px 16px;background:var(--panel)}
+.mr-block h3{margin:0 0 8px;font-size:16.5px;color:var(--ink)}
+.mr-block p{margin:0;font-size:15px;color:var(--ink);line-height:1.65}
+.mr-step-doing{font-weight:700;color:var(--lav-deep)}
+.mr-step-wait{font-weight:700;color:#8A5A00}
+.mr-note{font-size:15px;color:var(--ink);line-height:1.7;margin:8px 0 0}
+@media(max-width:800px){.mr-grid{grid-template-columns:1fr}}
+</style>
+<div class="wrap" id="minute-roadmap-page">
+  <div class="mr-head">
+    <h1>分钟回测专区 <button type="button" class="tip-trigger" data-tip="本专区用于承载未来分钟级回测的独立页面与产品规划。当前仅做结构展示与建设说明，页面不提供任何真实分钟回测提交入口；服务端与回测执行进程均已关闭分钟任务通道。" aria-label="分钟回测专区定位">?</button></h1>
+    <div class="mr-actions">
+      <a class="btn btn-primary" href="/saas/new">去日线回测（新建策略）</a>
+      <a class="btn btn-ghost" href="/saas/help">使用说明</a>
+    </div>
+  </div>
+
+  <div class="mr-banner">
+    <span class="mr-status">建设中</span>
+    <b>暂未开放真实分钟回测，不接受任何分钟任务提交。</b>
+    当前公网实际开放的回测为<b>日线回测（1d）</b>。分钟级别与日线级别在数据量、信号因子、撮合规则和结果形态上都不属于同一个量级，因此独立设置本专区分开规划与建设；待数据源与撮合鲁棒性等问题解决并验收后，才会在本专区逐步开放内测。
+  </div>
+
+  <section class="card" style="margin-bottom:16px">
+    <h2>1. 为什么分钟回测要和日线分开（结构对照）</h2>
+    <div class="mr-scroll"><table class="tbl mr-table">
+      <thead><tr><th style="width:170px">对比维度</th><th style="width:28%">日线回测（当前公网已开放）</th><th>分钟级回测（本专区未来规划）</th></tr></thead>
+      <tbody>
+        <tr><td>K 线数据量与量级</td><td>每只股票每个交易日 1 根 K 线，全市场全期约 2,200 万根。</td><td>1 分钟级别每只股票每天约 241 根 bar，全市场全期可达约 53 亿根（约为日线全期的 <b>240 倍量级</b>），不可能照搬日线的全市场全期玩法。</td></tr>
+        <tr><td>适用的策略场景</td><td>中短线到中长期选股、数日或数月持仓、全市场选股策略评估。</td><td>特定标的池的短周期择时、盘中买卖点与出入场时机验证、更细颗粒度的止损止盈行为研究。</td></tr>
+        <tr><td>信号与因子口径</td><td>支持引用数据库已预计算的日线指标与因子列，按日线收盘对齐。</td><td>信号应基于分钟 K 线序列或专门对齐的分钟指标计算；<b>不能把日线因子直接贴到分钟 bar 上</b>造成周期错位与前视偏差。</td></tr>
+        <tr><td>撮合与交易制度</td><td>信号日次日开盘/收盘成交，按交易日持仓天数，A 股日线 T+1 语义清晰。</td><td>信号在分钟 bar 收盘后于下一分钟 bar 成交，<b>当日买入不能当日卖出（严格按交易日锁仓 T+1）</b>，同时需正确处理整手手数、最低佣金、滑点、停牌分钟与涨跌停不可成交分钟。</td></tr>
+        <tr><td>价格与记账尺度</td><td>既有日线连续复权与记账口径已长期校验。</td><td>连续复权价手数换算、除权跨日持仓价值衔接、高价股整手成本都需要专门的尺度校准与对账，不能直接把后复权放大价乘 100 股取整。</td></tr>
+        <tr><td>资源与配额计量</td><td>按回测次数、股票范围与周期配额管理。</td><td>未来按读取的 K 线根数、标的数量、时间窗口和计算时长设计独立的分钟配额池与限频，避免分钟任务挤占或混淆日线次数额度。</td></tr>
+        <tr><td>结果页与回放形态</td><td>日度收益曲线 VS 指数、个股日 K 买卖点回放与板块归因。</td><td>未来将采用分钟时间轴的净值与回撤曲线、当日分时买卖点明细、分钟 K 线级别的信号与成交回放视图。</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section class="card" style="margin-bottom:16px">
+    <h2>2. 未来分钟工作台的页面结构规划（设计预览，不可提交）</h2>
+    <p class="mr-note">以下是未来分钟专区上线后将采用的独立页面信息架构，与现有「新建策略（日线）」页面分开演进。当前区块仅为结构规划说明，不渲染可运行的下单表单。</p>
+    <div class="mr-grid" style="margin-top:12px">
+      <div class="mr-block">
+        <h3>区块 A · 分钟标的池与时间窗</h3>
+        <p>显式股票代码列表与受限股票池选择，配套起止日期与时段（如连续竞价时段过滤）；根据标的数和天数实时预估将读取的分钟 K 线根数，超预算在前端即提示缩减。</p>
+      </div>
+      <div class="mr-block">
+        <h3>区块 B · 分钟信号表达式与策略模板</h3>
+        <p>支持基于分钟 open/high/low/close/vol/amount 与均线、动量等分钟级函数的条件表达式；提供经过验证的分钟策略模板库，并与分钟因子口径说明直接互链。</p>
+      </div>
+      <div class="mr-block">
+        <h3>区块 C · 撮合、成本与 A 股制度参数</h3>
+        <p>显式展示成交时点规则（如 T 分钟信号 T+1 分钟成交）、T+1 锁仓口径、持仓周期单位（分钟 bar 或交易日清晰标明）、佣金/最低 5 元/印花税/滑点与初始资金（整手可负担性预检）。</p>
+      </div>
+      <div class="mr-block">
+        <h3>区块 D · 分钟结果与买卖点回放</h3>
+        <p>分钟净值与回撤曲线、同期基准对照、闭合交易明细与未平仓浮动说明、单笔收益与成本拆解，以及分钟 K 线图上的买卖点位回放与逐日交易汇总。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" style="margin-bottom:16px">
+    <h2>3. 上线前必须完成的建设阶段与当前真实进度</h2>
+    <div class="mr-scroll"><table class="tbl mr-table">
+      <thead><tr><th style="width:180px">建设阶段</th><th>核心要解决的问题与验收门槛</th><th style="width:230px">当前状态（如实披露）</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>阶段 1 · 分钟数据源治理</td>
+          <td>解决分钟行情日更/补数链路与日线不同步的问题：核对分钟表最新覆盖日期、交易日完整性、停牌零量 bar 与复权因子一致性，建立每日入库审计和缺口告警。</td>
+          <td class="mr-step-wait">待重点解决 · 当前分钟库更新独立于日线，最新分钟日期落后于日线</td>
+        </tr>
+        <tr>
+          <td>阶段 2 · 撮合鲁棒性与对账</td>
+          <td>完成分钟 T+1 锁仓、持仓周期（bar 与交易日口径不混）、除权价格尺度、100 股整手与最低佣金/印花税/滑点、停牌与一字涨跌停撮合规则的对账；与可靠样本逐笔交割单或成熟参考引擎交叉验证。</td>
+          <td class="mr-step-wait">原型研究验证中 · 尚未达公网开放标准</td>
+        </tr>
+        <tr>
+          <td>阶段 3 · 网站结构与专区框架</td>
+          <td>完成日线页与分钟专区的结构分离、专区建设页、未来工作台区块信息架构、独立配额与参数命名规范；确保公网接口层和执行进程默认都拒绝真实分钟任务。</td>
+          <td class="mr-step-doing">当前正在本阶段 · UI 与网站结构已上线</td>
+        </tr>
+        <tr>
+          <td>阶段 4 · 受限灰度内测与扩展</td>
+          <td>在阶段 1~3 验收通过后，先面向小范围受邀内测开放受控分钟回测，确认稳定后再评估 5m 等聚合周期、共享资金组合模式与远期逐笔（Tick）回测。</td>
+          <td class="mr-step-wait">未开放 · 需完成前面阶段并获用户批准</td>
+        </tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section class="card">
+    <h2>4. 现阶段你可以直接使用什么</h2>
+    <p class="mr-note">日线回测已具备成熟的 NL 自然语言、自选因子向导和 YAML 代码三种入口，以及全市场历史回测、结果对比、指标速查库、板块与概念分析等能力；真实分钟回测在本专区完成建设前不会出现在你的任务历史中。</p>
+    <div class="mr-actions" style="margin-top:12px">
+      <a class="btn btn-primary" href="/saas/new">前往日线新建策略</a>
+      <a class="btn btn-ghost" href="/saas/stock-pool">最新股票池</a>
+      <a class="btn btn-ghost" href="/saas/compare">回测结果对比</a>
+      <a class="btn btn-ghost" href="/saas/factors">指标速查库</a>
+    </div>
+  </section>
+</div>
+{% endblock %}

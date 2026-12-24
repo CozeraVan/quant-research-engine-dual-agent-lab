@@ -3,7 +3,10 @@
 {% block description %}A股回测台会员中心：查看会员档位、当前权益、回测额度与订单记录。{% endblock %}
 {% block body %}
 <div class="wrap">
-  <div class="page-head"><h1>会员中心</h1><p>查看当前账号权益、会员档位、订单与付费内测资格。</p></div>
+  <div class="page-head" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+    <div><h1>会员中心</h1><p style="margin-bottom:0">查看当前账号权益、会员档位、订单与付费内测资格。</p></div>
+    <a class="btn btn-ghost" href="/saas/billing-help">RC 与付费说明</a>
+  </div>
   <section class="card" id="membership-current">
     <h2>当前权益</h2>
     <div class="metric-strip">

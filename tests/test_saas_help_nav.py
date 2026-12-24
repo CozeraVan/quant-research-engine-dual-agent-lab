@@ -54,7 +54,10 @@ def test_help_page_hosts_single_pill_and_loads_script():
     assert 'src="/static/help-nav.js?v={{ asset_v }}"' in page
     assert page.count('href="#contract"') == 1
     nav = page[page.index('class="help-jump"'): page.index("</nav>")]
-    assert nav.count("<a href=\"#") == 7
+    assert nav.count('<a href="#') == 10
+    import re as _re
+    for _href in _re.findall(r'<a href="#([^"]+)">', nav):
+        assert f'id="{_href}"' in page, _href
     assert 'class="opt"' not in nav
 
 

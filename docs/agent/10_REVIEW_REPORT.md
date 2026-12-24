@@ -1,5 +1,65 @@
 # Review Report
 
+## 2026-12-24 分钟撤下真实上线（改建设页）自审
+
+- **Review Status**：PASS（真实分钟执行链路已在接口与 Worker 双层关闭并在公网实测拦截；UI 结构分离与建设页已部署公网并浏览器验收；未 commit/push，连同其他未提交成果待用户统一确认）。
+- **方向纠偏说明**：前一轮把用户“推进分钟回测并入公网”的意图直接做成了可提交的 1m 内测闭环（虽有严格小范围限制），用户随即明确叫停，指出当时只需要 UI/结构区分和建设页。已立即关闭公网分钟入队并撤回 Worker 分钟分支，前一轮受控测试写入的任务早已全部删除（DB 分钟任务 0 残留），公网未给用户产生任何真实分钟回测任务。
+- **验证证据**：pytest 定向 190 passed / 15 skipped；`test_minute_saas_integration.py` 锁定开关误开也 403 与 Worker 源码无分钟分支。真实 Chromium（报告 `.tmp/boards-compare-ux/report6_construction.json`）：`/saas/minute` HTTP 200、含「暂未开放真实分钟回测」横幅、`submit_buttons_count=0`（无 submit 或指向 `/api/saas/jobs` 的链接）；「更多功能」菜单可见分钟专区链接；`/saas/new` `#tf-btn-1m` 数量为 0、`'timeframe' in buildParams()` 为 `false`；移动端 375 下两个页面 `scrollWidth=innerWidth=375`；`pageerrors=[]`。截图 `minute_construction_desktop.png`、`minute_construction_mobile.png`、`new_daily_pure_guide.png` 已人工看图。公网最终拦截与 SHA 核验见 `09`。
+
+## 2026-12-24 分钟回测与全站 unslop 自审报告
+
+- **Review Status**：PASS（自审无 Required Fixes；已完成本地真分钟库与**生产公网真实 Worker** 双重端到端实测；已部署 ECS 并重启本机生产 Worker；未 commit/push，待用户人工验收）。
+- **真实本地分钟库实证**：茅台 + 平安 11-01~11-25 EMA5/20 交叉，纯内核 0.18~0.23s 跑出 **34 笔闭合交易 + 2 笔期末持仓**，`skipped_buys_cash=0`。首轮曾用后复权导致茅台一手超 10 万本金 0 成交 → 改为前复权锚定窗口末真实市价尺度解决，避免 P0-10 同类价格尺度坑。另发现并修正「按钮文字写突破但模板是均线交叉」的名不符实细节，统一为均线交叉/MA5-30 趋势均线语义一致的文案。
+- **测试闭环与抓出的回归**：
+  - 新增 `tests/test_minute_engine.py`（6 项纯内核/AST/费率/T+1/交易日持仓测试，首轮抓出 `.rolling().mean()` 宿主节点递归 bug 已修）与 `tests/test_minute_saas_integration.py`（2 项：全部拒绝路径后 `jobs` 表计数为 0；合法任务落 `quota_pool=minute/light` 且 `_quota_user_row.used=0`；调真实 `execute_job` 跑本机分钟表得真实结果，模拟 `result/meta` `files=[]` 直接落 `completed`；`/api/results` `timeframe=1m`、`/symbols` 按股返回 200、`tag-analysis` 404；并断言 `/summary` 的 `data_until` 含 `15:00`）。
+  - 第一轮全量出现 8 failed：2 个 `test_gui_saas` 因默认日线也往 `params` 塞 `timeframe:'1d'` 破坏精确相等断言 → 改为默认日线不写入（读取端统一缺省 `1d`）；6 个 job.html Node 沙箱测试因调用外部函数名被片段抽取漏定义 → 改 `typeof qreUpdateTfBadge === 'function'` 守卫。修正后 34 项定向全过。
+  - 第二轮干净全量（白天 23 点缺陷窗外）= **4208 passed, 38 skipped, 0 failed, 1 error（520.37s）**；唯一 error 为 `test_saas_replay_boundaries.py` 模块 fixture teardown `DROP DATABASE ... WITH (FORCE)` 报 `permission denied to terminate process`（角色无 pg_signal_backend 终止他人后端权限的已知环境抖动，用例主体已通过），该文件单独复跑 **7 passed** 且残留临时库已由 postgres 清理。`test_nightly_window_inside_window_is_not_limited` 在白天全量中通过。
+- **本地真实浏览器**（报告 `.tmp/boards-compare-ux/report5_minute_unslop.json` + 后续徽标修正复跑）：**pageerrors=[]、http_5xx=[]**。新建页默认 `qreTfMode='1d'`，切分钟自动触发警示面板显示、codes 填充、`buildParams()` 返回 `timeframe=1m/mode=batch/codes=3 只`，示例按钮写入含 ewm 的合规 YAML，逐笔按钮点击不改变级别，切回日线恢复 `1d`。真实分钟库结果灌入预览库任务 901 后，结果页徽标显示「分钟级回测 · 1m K线（按分钟 bar 撮合，非日线）」且背景 `rgb(103,80,164)` 实色紫（日线任务对照为淡紫 `rgb(241,237,248)`），页头指标卡真实显示总收益 1.35%、超额 5.79%、夏普 1.34、回撤 -4.30% 与曲线；记录列表含「分钟级」标签。unslop 后 showcase 表头按钮 border=0px（不再是胶囊）、工具栏 4 项排在同一行（top≈270），new 示例 chip 圆角为 `6px` 淡紫底；移动 375px 下新建分钟卡与 showcase 均 `scrollWidth=375` 无横溢。截图 `new_tf_minute_card.png`、`job_minute_result_top.png`、`post_showcase_unslop.png`、`new_tf_minute_mobile.png` 均经人工看图。
+- **生产公网实证（ECS 上对 `https://aguhuice.com`）**：
+  - 公开拦截实测：匿名 POST `timeframe='tick'` → **400 `timeframe_not_open`**；匿名 `1m` → **403 `minute_login_required`**（零写库）。
+  - `/saas/new` 含三级别卡、`saas-unslop.css` 排在 `card-class.css` 之后；静态 `https://aguhuice.com/static/saas-unslop.css` 200 且含表头去胶囊规则；`/healthz` 200、Agent API 404。
+  - **真实生产 Worker 端到端**：以 postgres 受控插入 1 条 `queued` 分钟任务（2 只真实标的、11-01~11-20、EMA5/20 分钟交叉），由本机真实 `qre-saas-worker.service` 自动领取、计算并回传：第三次受控任务 job_id=1565 **1.18s 变为 `completed`**，落库 `summary.timeframe='1m'`、`total_return=0.00859`、`excess_return=0.03725`（同期 SSE `-0.02865`）、`trades=28` 闭合 + 2 持仓、`skipped_buys_cash=0`、曲线 2500 点。每次验证后严格执行「先按相同 WHERE 做 `SELECT count(*)` 对账（1 job/1 result/1 strategy）→ 精确 DELETE → 复核 0 残留」，最终生产 `__minute_verify_tmp%` 策略残留 **0**、`quota_pool='minute'` 任务残留 **0**，不在任何用户历史里留测试垃圾。
+
+## 2026-12-24 billing-help 自审报告
+
+- **Review Status**：PASS（已部署公网并在真实公网 Chromium 与 ECS HTTPS 双重核验通过；未 commit/push，连同工作区累计批次待用户统一人工验收后提交）。
+- **发现并闭环的线上 500**：独立指标详情页 `indicator_detail.html` 的 CSS `@media(...){#...` 产生 `{#` 触发 Jinja `TemplateSyntaxError: Missing end of comment tag`，pytest `test_indicator_library_detail_and_classic_two_way_links` 500 暴露；修复并加 Jinja 全模板编译门禁后随本批部署，公网复测该 URL 恢复 **200**（且 `rsi_14` 等含互链字段仍正常显示 34 个关联经典策略，`ema_5` 经 peek 核实 `refs=0` 属真实无引用故显示诚实空态，非故障）。
+- **测试**：`tests/test_billing_help_page.py` + help/peek/compare/模板 node 语法/静默/灰字/夜间 批次 **121 passed, 14 skipped**；10 个相关模板 Jinja 编译检查全过。
+- **本地 Chromium（报告 `.tmp/boards-compare-ux/report4_billing.json`）**：JS 试算器与 Python `compute_rc` 跨语言对拍全等——初始示例 145,200 RC、（120.5,12.4,88.2,450000）=138,900 RC、两个低值/零值用例均触发 5,000 下限、「填当前典型全量示例」= **245,200 RC（S=2012.326、0.2452 SFU，与 57 文档基准表精确一致）**；「更多功能」下拉链接跳转、会员中心右上按钮双向跳转、help 底部链接均通过，help 页面 section 仍 10 个；`pageerrors=[]`、`http_5xx=[]`；移动端 `scrollWidth=375=innerWidth`。
+- **公网核验**：ECS 对 `https://aguhuice.com` 检查 `/saas/billing-help`=200 且价格/公式常量/2000/72h/模拟未扣费标记齐全，独立指标详情 URL 恢复 **200**，`/sitemap.xml` XML 合法且含新 URL，会员中心/help/看板/速查页入口链接全部 True，`/healthz`=200、agent=404。真实公网 Chromium（证据 `.tmp/boards-compare-ux/prod_public_check.json`）：`/saas/billing-help` HTTP 200、试算器初值与两组输入对拍 Python 全等、移动端 375 宽度无横溢、**pageerrors=[]**。
+- **部署与回滚**：inflight=0 部署 8 文件，只重启 `qre-saas`（active，MainPID 1032198）；ECS 回滚备份 `/tmp/qre-billing-help-pre-20261224T050923Z`（6 个既有文件）与脚本备份 `/tmp/qre-deploy-20261224T050924Z.bak`；8 文件本地与 ECS SHA256 全等。价格、配额、支付开关零改动。
+
+## 2026-12-24 浮窗与顶栏精简自审
+
+- **Review Status**：PASS（交互与视觉均已 Chromium 实测并人工看图；已部署公网；未 commit/push，连同前批待用户统一验收）。
+- **测试**：新增 peek API 与顶栏四按钮/收纳锚点/双下拉代码契约测试并入 `tests/test_board_drilldown_and_indicators.py`；连同模板 node 语法/静默/灰字守卫通过（137 项批次中仅测试自身初次误将多口径 `ema_5` 预期为 detail，改准后 127 项含 `test_gui_saas_pages.py`、`test_saas_night_mode.py` 全部 passed）。help 契约保持 10 节/10 锚点与 `path.indexOf('/saas/help') === 0` 字面量不变。
+- **真实浏览器**：`.tmp/boards-compare-ux/report3.json`（audit3.py 生成）：
+  - 游客桌面 `.mainnav` 可见直接子项实测恰为 `新建策略 / 个人中心 / 使用说明 / 更多功能` 4 个（顺序一致，顶栏高度 60px）。个人中心下拉游客显示「登录 / 注册」不显示「退出登录」；点「更多功能」自动关闭个人中心（互斥 True）、含 6 个收纳链接、ESC 关闭正常；市场看板页 `#nav-more` 父级 `active` True。
+  - 浮窗：左键点击后 `location.pathname` 仍为 `/saas/factors`（不跳页）、标题与被点指标一致、body overflow 锁为 hidden；窗内点相关指标原地切换后仍在本页；ESC 关闭且恢复 overflow；遮罩空白点击与关闭按钮均正常关闭；「完整详情页」`target=_blank` 且 href 指向 canonical 独立页。
+  - 登录态（18093 bypass）个人中心下拉显示退出登录、隐藏登录链接。
+  - 移动 375px：4 个按钮矩形右缘依次为 153 / 227 / 289 / **363** 全在屏内，`.mainnav` `scrollWidth=clientWidth=272` 无需横滚；浮窗 dialog 矩形 `[8, 367, 359, 747]` 完美落于 375 屏内、文档宽度 375 无横溢。
+  - 截图自审抓出并修复：初版手机浮窗被全站 `.tbl{display:block}` 导致首列「中文标注」四字竖排成一列 → 改恢复 `display:table` 固定首列宽后重测通过；本地 bypass 服务一次 `unread-count` 500 查明为预览种子手填 users id=1 与序列未同步撞键（纯临时预览库数据问题，调整序列后复跑 `http_5xx=[]`、`pageerrors=[]`）。
+- **公网核验（ECS 对 https://aguhuice.com）**：`/healthz` 200、agent 404；`/saas/factors` 含浮窗 DOM 与 `data-peek-key`；peek canonical 200（`detail`）、裸 `ema_5` 200（`ambiguous`、2 变体）、空 400、未知 404；`rsi_14` peek `refs` 数 = **34** 与独立详情页完全一致；5 个公网页面顶栏四按钮契约全部 True，`help` 含新浮窗文案。
+
+## 2026-12-24 板块下钻与指标速查库自审报告
+
+- **Review Status**：PASS（自审无 Required Fixes；已部署公网并完成首次真实成员推送与生产数据双向闭环核验；未 commit/push，待用户对本批及 unslop 视觉人工验收）。
+- **TDD**：`tests/test_board_drilldown_and_indicators.py` 初版 5 failed（缺函数/模块/路由/表）→ 全实现后通过（覆盖快照 push 鉴权/批次上限/类型与 key 校验/旧日期不回滚/同日期重推缓存失效、斜杠中文 key、SSR 详情与 404；指标 907 唯一 canonical 与 16 组多口径列名、close 默认 token 映射、精确 token 不误配、真实 verified showcase 端到端双向链接、301/消歧 200/未知 404、sitemap 与 help 锚点）。
+- **回归与守卫**：新功能+compare/boards+barometer+模板 node 语法+静默/TDZ/条件键+灰字共 86 passed / 14 skipped；`test_gui_saas.py`+IDOR 审计+首成功 UX 132 passed；`test_gui_saas_pages.py` 在内 108 passed（仅 2 个硬编码 help=7 契约用例失败，更新契约到 10 后 help 两文件 13 passed）；最终模板/守卫/help 回归 85 passed / 14 skipped。
+- **本机构建与首次生产推送实测**：dry-run 4.41s 构建 220 项成员明细（110 行业 + 110 概念池）共 1.72MB、分 11 批最大单批 0.30MB。部署 ECS 前确认在途任务=0，备份目录 `/tmp/qre-drill-ind-pre-20261224T043945Z`（7 个既有文件）与脚本备份 `/tmp/qre-deploy-20261224T043947Z.bak`；真实首次推送 `push_market_boards.py --board market_risk --with-items` 返回 `ok:true`，`items_result` 220 项、received 220、updated 220、耗时 **4.42s**。ECS 表 `market_board_items` owner=`aguhuice`。
+- **公网覆盖与双向关联实测（ECS 上对 `https://aguhuice.com` 执行）**：
+  - 看板可见行业 105 个中缺快照 **0**；看板可见概念池（speed/accel/avoid 并集）110 个中缺快照 **0**（100% 可见即可点，无死链）。抽测行业「文教休闲」(51 股)、池「申万L3:水产养殖」(7 股)、「申万L3:印制电路板」(47 股)：item API 均 200，独立 `/saas/board-detail` SSR 均 200 且成员代码直接出现在 HTML 中。
+  - `/healthz`=200、`/api/agent/jobs`=404；`/saas/factors` SSR 含 **907** 个指标详情链接；`/sitemap.xml` XML 解析合法，总 URL **1043**（<5 万上限），其中指标详情 URL **907**、含 `/saas/factors`。
+  - 生产 126 个 verified 经典策略 **126/126** 自动解析出相关指标链接；交叉抽测前 15 个策略 × 各指标链接共 **90 次双向请求**：详情页 200 且回链该 `/saas/jobs/<job_id>` 与策略标题，**mismatches=0**；`rsi_14` 详情页自动关联 **34** 个真实经典策略并含 job83 链接；`/saas/showcase` 含 `sc-ind-line`；`/saas/help` 三新锚点全在。10 个部署代码/模板/sitemap 文件本地与 ECS SHA256 逐一相等。
+- **真实浏览器（Playwright）**：`.tmp/boards-compare-ux/audit2.py` 报告落盘 `report2.json`（证据文件均已 ls 核实存在）：**pageerrors=[]、http_5xx=[]**。实测覆盖：行业行点击展开 51 成员与 7 列 colspan、内嵌过滤后可见 1 行、再点折叠后内联行数=0；独立详情页 200 且 SSR 51 行；动量主榜池展开 4 成员、Bottom 弱势池展开 47 成员；经典策略页 `.sc-ind-line a`（5 个链接）真实点击进入指标详情页并含回 job1 链接、点击后回到 `/saas/jobs/1`；指标库 907 DOM 行首屏可见 60、搜索 `ema_5` 显示 3 行、常用开关过滤正常；help 侧栏点击 `#factors` 弹簧胶囊动画后 hash 正确且 10 个导航链接零报错。
+- **截图自审后修正**：① 指标库 `apply()` 原未在初始化调用导致「展开全部」按钮初始隐藏 → 补初始化调用并简化 limit 表达式；② 移动端指标详情页因变体互链内嵌 45 字符英文 canonical 造成布局视口膨胀到 492px → 链接文案改为中文名+输入基准（更短更人类可读）+ `overflow-wrap:anywhere` 与 `table-layout:fixed`/横向滚动容器保护，复测三页移动端 `scrollWidth` 全为 `[375,375]`；③ 字段标注表首列宽由 180px 调至 210px 减少标签折行。截图 `board_inline_panel.png`、`board_detail_desktop.png`、`indicator_detail_desktop.png`、`indicator_library_desktop.png`、`board_inline_mobile.png`、`ind_detail_mobile.png` 均经 ReadMediaFile 看图确认。
+
+## 2026-12-24 unslop UI 精修自审
+
+- **Review Status**：PASS（仅两个页面模板的 CSS/局部 markup/展示文案改动，数据口径、路由、权限、ID、API 全部零改动；已部署公网待用户视觉验收，未 commit/push）。
+- **Anti-Slop 对照与刻意保留**：去除卡片套卡片、chip/pill 串、逐行装饰圆点、下划线 Tab 取代实心胶囊按钮、数字右对齐与字重收敛（大数 600、最优加粗不刷色块）、单色系图表色板、装饰箭头与 `·` 滥用。刻意不按技能一刀切改动的项：① 品牌紫按 LILA override 保留且只用一个主 accent；② `tip-trigger` 问号提示是项目 R-UI-001 强制规范保留；③ 表格空值占位 `—` 沿用全站既有口径（且审计脚本等待该占位消失判加载完成），非装饰性破折号；④ URL、导航名、表单顺序与 ID 按 §11.C/F 保持不变。
+- **验证证据**：pytest 模板与守卫 72 passed / 14 skipped；Playwright 报告 `.tmp/boards-compare-ux/report.json` 更新为 0 pageerror / 0 5xx / 移动 375 无横溢；截图经 ReadMediaFile 人工复核确认旧 pill/圆点/紫底补丁均已消失；ECS 两模板 SHA256 与本地一致、公网 200 标记核验通过，回滚备份真实存在（见 09）。
+
 ## 2026-12-23 Compare 与市场看板自审报告
 
 - **Review Status**：PASS（代码/UI 自审无 Required Fixes；已按 R-DEPLOY-001 部署公网并完成真实快照推送与公网只读/权限边界核验；**已获用户人工验收通过并授权提交（2026-12-24）**）。

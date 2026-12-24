@@ -3,57 +3,65 @@
 {% block description %}并排对比 2~4 个 A 股量化策略回测任务的收益、超额收益、最大回撤、夏普与交易磨损，净值曲线按共同区间对齐。{% endblock %}
 {% block body %}
 <style>
-.cmp-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.cmp-head{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+.cmp-head h1{margin:0}
 .cmp-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-.cmp-slots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0 14px}
-.cmp-slot{border:1px solid var(--line);border-radius:8px;padding:12px;background:var(--panel)}
-.cmp-slot label{display:block;font-weight:600;color:var(--ink);margin:0 0 6px}
-.cmp-slot input{width:100%}
-.cmp-banner{display:flex;gap:10px;align-items:center;flex-wrap:wrap;border:1px solid var(--line);background:var(--tint);border-radius:8px;padding:12px 14px;margin-bottom:14px;color:var(--ink)}
-.cmp-pill{display:inline-block;padding:3px 10px;border-radius:6px;background:var(--panel);border:1px solid var(--line);font-weight:600;color:var(--ink)}
+.cmp-toolbar{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.cmp-toolbar h2{margin:0}
+.cmp-slots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin:0 0 16px}
+.cmp-field label{display:block;font-weight:600;color:var(--ink);font-size:15px;margin:0 0 6px}
+.cmp-field input{width:100%;border:1px solid var(--line);border-radius:6px}
+.cmp-field input:focus{border-color:var(--lav);outline:none;box-shadow:0 0 0 2px rgba(103,80,164,.12)}
+.cmp-status-line{color:var(--ink);font-size:15px;margin:12px 0 0;font-weight:500}
+.cmp-err{color:var(--up);font-weight:600}
+.cmp-meta-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-top:2px solid var(--ink);border-bottom:1px solid var(--line);padding:12px 0;margin:0 0 18px;color:var(--ink)}
+.cmp-meta-label{font-weight:700}
+.cmp-meta-strong{font-weight:700;font-variant-numeric:tabular-nums}
 .cmp-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
-.cmp-table th,.cmp-table td{white-space:nowrap;font-variant-numeric:tabular-nums}
-.cmp-name-link{font-weight:700;font-size:16px;color:var(--ink)}
+.cmp-table th,.cmp-table td{white-space:nowrap;font-variant-numeric:tabular-nums;padding:11px 14px}
+.cmp-table th:not(:first-child),.cmp-table td:not(:first-child){text-align:right}
 .cmp-table th:first-child,.cmp-table td:first-child{position:sticky;left:0;background:var(--panel);z-index:1}
-.cmp-sub{display:block;font-weight:400;font-size:14px;color:var(--ink)}
-.cmp-best{background:var(--tint);font-weight:700}
+.cmp-table thead th{border-bottom:2px solid var(--line);vertical-align:top;font-weight:600;color:var(--ink)}
+.cmp-name-link{font-weight:700;font-size:16px;color:var(--lav-deep)}
+.cmp-sub{display:block;font-weight:400;font-size:13px;color:var(--ink);margin-top:2px}
+.cmp-best{font-weight:700;color:var(--lav-deep)}
 .cmp-pos{color:var(--up)}.cmp-neg{color:var(--down)}
-.cmp-note{color:var(--ink);font-size:15px;margin:8px 0}
-.cmp-err{color:var(--pos);font-weight:600;margin-top:10px}
-.cmp-ok{color:var(--down);font-weight:600;margin-top:10px}
 #cmp-chart{height:480px;width:100%}
-@media(max-width:768px){.cmp-slots{grid-template-columns:1fr}#cmp-chart{height:360px}
-.cmp-table th,.cmp-table td{padding:10px 8px}
-.cmp-table th:first-child,.cmp-table td:first-child{white-space:normal;min-width:112px;width:118px;max-width:126px;line-height:1.4}
-.cmp-sub{font-size:13px}}
+@media(max-width:1024px){.cmp-slots{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:768px){
+  .cmp-slots{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  #cmp-chart{height:360px}
+  .cmp-table th,.cmp-table td{padding:10px 10px}
+  .cmp-table th:first-child,.cmp-table td:first-child{white-space:normal;min-width:106px;width:112px;max-width:118px;line-height:1.4}
+}
 </style>
 <div class="wrap" id="job-compare-page">
-  <div class="page-head cmp-head">
-    <div>
-      <h1>回测对比 <button type="button" class="tip-trigger" data-tip="表格展示各任务自身完整回测区间指标（与各自结果页同源）；净值曲线把各任务对齐到共同重叠交易日并将起点归零，区间相同时曲线末值即表格总收益率。对比结果仅为历史数据计算，不构成投资建议。" aria-label="回测对比口径说明">?</button></h1>
-      <p>把不同参数、不同策略的回测结果放在一起看差异。</p>
-    </div>
+  <div class="cmp-head">
+    <h1>回测对比 <button type="button" class="tip-trigger" data-tip="表格展示各任务自身完整回测区间指标（与各自结果页同源）；净值曲线把各任务对齐到共同重叠交易日并将起点归零，区间相同时曲线末值即表格总收益率。对比结果仅为历史数据计算，不构成投资建议。" aria-label="回测对比口径说明">?</button></h1>
     <div class="cmp-actions">
       <a class="btn btn-ghost" href="/saas/market-boards">市场看板</a>
       <a class="btn btn-ghost" href="/saas/profile#records">我的回测记录</a>
     </div>
   </div>
 
-  <section class="card" aria-label="选择对比任务">
-    <h2>选择要对比的任务 <button type="button" class="tip-trigger" data-tip="可输入任务号或从下拉选择：包含本人已完成的正式回测与公开展示的经典策略任务。默认游客与内测会员最多同时对比 2 个，付费会员最多 4 个。" aria-label="任务选择规则">?</button></h2>
+  <section aria-label="选择对比任务" style="margin-bottom:24px">
+    <div class="cmp-toolbar">
+      <h2>选择任务</h2>
+      <div style="font-size:14px;color:var(--ink)">输入任务号或从下拉选择 <button type="button" class="tip-trigger" data-tip="候选包含本人已完成的正式回测与公开展示的经典策略任务。任务 A、B 为必选基础对比列；任务 C、D 供扩展至 3~4 列（默认游客与内测会员最多 2 列，付费会员最多 4 列，可在 9090 权限表配置）。占位提示为任务号示例，也可粘贴他人分享链接中的任务号。" aria-label="任务选择规则">?</button></div>
+    </div>
     <div class="cmp-slots">
-      <div class="cmp-slot"><label for="cmp-in-0">任务 A</label><input id="cmp-in-0" class="cmp-in" list="cmp-jobs-dl" placeholder="如 83 或从下拉选择"></div>
-      <div class="cmp-slot"><label for="cmp-in-1">任务 B</label><input id="cmp-in-1" class="cmp-in" list="cmp-jobs-dl" placeholder="如 398 或从下拉选择"></div>
-      <div class="cmp-slot"><label for="cmp-in-2">任务 C（可选）</label><input id="cmp-in-2" class="cmp-in" list="cmp-jobs-dl" placeholder="付费会员可再加 1~2 个"></div>
-      <div class="cmp-slot"><label for="cmp-in-3">任务 D（可选）</label><input id="cmp-in-3" class="cmp-in" list="cmp-jobs-dl" placeholder="付费会员可再加 1~2 个"></div>
+      <div class="cmp-field"><label for="cmp-in-0">任务 A</label><input id="cmp-in-0" class="cmp-in" list="cmp-jobs-dl" placeholder="任务号，如 83"></div>
+      <div class="cmp-field"><label for="cmp-in-1">任务 B</label><input id="cmp-in-1" class="cmp-in" list="cmp-jobs-dl" placeholder="任务号，如 398"></div>
+      <div class="cmp-field"><label for="cmp-in-2">任务 C（可选）</label><input id="cmp-in-2" class="cmp-in" list="cmp-jobs-dl" placeholder="任务号"></div>
+      <div class="cmp-field"><label for="cmp-in-3">任务 D（可选）</label><input id="cmp-in-3" class="cmp-in" list="cmp-jobs-dl" placeholder="任务号"></div>
     </div>
     <datalist id="cmp-jobs-dl"></datalist>
     <div class="cmp-actions">
       <button type="button" class="btn" id="cmp-run">开始对比</button>
-      <button type="button" class="btn btn-ghost" id="cmp-demo">填入示例对比</button>
-      <button type="button" class="btn btn-ghost" id="cmp-copy" style="display:none">复制对比链接</button>
+      <button type="button" class="btn btn-ghost" id="cmp-demo">填入示例</button>
+      <button type="button" class="btn btn-ghost" id="cmp-copy" style="display:none">复制链接</button>
     </div>
-    <div id="cmp-status" class="cmp-note" aria-live="polite">正在加载可选任务…</div>
+    <div id="cmp-status" class="cmp-status-line" aria-live="polite">正在加载可选任务…</div>
   </section>
 
   <section class="card" id="cmp-upgrade" style="display:none;border-color:var(--lav)">
@@ -63,15 +71,16 @@
   </section>
 
   <div id="cmp-result" style="display:none">
-    <div class="cmp-banner">
-      <span class="cmp-pill" id="cmp-range-pill">共同重叠区间</span>
-      <span id="cmp-overlap-info"></span>
-      <button type="button" class="tip-trigger" data-tip="每个任务的曲线值 = (1 + 当日累计收益) ÷ (1 + 重叠首日累计收益) − 1；上证指数曲线同样按重叠首日收盘价归一。区间完全一致时，曲线末值与表格「总收益率」一致；区间不同时，曲线末值对应下方「重叠区间策略收益」行。点数过多时等距抽样展示，首末日期保持不变。" aria-label="曲线归零与抽样口径">?</button>
-      <span class="cmp-pill" id="cmp-sampled-pill" style="display:none">曲线已等距抽样</span>
+    <div class="cmp-meta-bar">
+      <span class="cmp-meta-label">共同重叠区间</span>
+      <span class="cmp-meta-strong" id="cmp-range-pill">加载中</span>
+      <span id="cmp-overlap-info" style="font-variant-numeric:tabular-nums"></span>
+      <span id="cmp-sampled-pill" style="display:none">曲线已等距抽样至 800 点内</span>
+      <button type="button" class="tip-trigger" data-tip="每个任务的曲线值 = (1 + 当日累计收益) ÷ (1 + 重叠首日累计收益) − 1；上证指数曲线同样按重叠首日收盘价归一。区间完全一致时，曲线末值与表格「总收益率」一致；区间不同时，曲线末值对应下方「重叠区间收益」行。点数过多时等距抽样展示，首末日期保持不变。" aria-label="曲线归零与抽样口径">?</button>
     </div>
 
     <section class="card" aria-label="完整区间指标对比">
-      <h2>各任务完整区间指标对比 <button type="button" class="tip-trigger" data-tip="每行紫色底为该指标表现最优的一列（回撤看绝对值更小、交易磨损看更低，其余看更高）。超额收益统一为策略总收益率减去同区间上证指数首末有效收盘价涨幅；下方标注「曲线区间/曲线口径」的三行为共同重叠段重算值，区间不同不等于上方完整区间指标。手机端可左右滑动表格查看其余任务列。" aria-label="指标表说明">?</button></h2>
+      <h2>各任务完整区间指标对比 <button type="button" class="tip-trigger" data-tip="每行紫色加粗数值为该指标表现最优的一列（回撤看绝对值更小、交易磨损看更低，其余看更高）。超额收益统一为策略总收益率减去同区间上证指数首末有效收盘价涨幅；下方标注「曲线区间/曲线口径」的三行为共同重叠段重算值，区间不同不等于上方完整区间指标。手机端可左右滑动表格查看其余任务列。" aria-label="指标表说明">?</button></h2>
       <div class="cmp-scroll">
         <table class="tbl cmp-table" id="cmp-table">
           <thead id="cmp-thead"></thead>
@@ -81,7 +90,7 @@
     </section>
 
     <section class="card" aria-label="净值走势对比图">
-      <h2>净值收益走势对比（共同重叠区间）</h2>
+      <h2>净值走势（共同区间起点归零）</h2>
       <div id="cmp-chart"></div>
     </section>
   </div>
@@ -108,7 +117,7 @@
     {key:'avg_holding_days', label:'平均持股天数（自然日）', pct:false, higher:null},
     {key:'total_cost', label:'总交易磨损（元）', pct:false, higher:false, money:true}
   ];
-  var COLORS = ['#6750A4', '#8B7FBE', '#B4761F', '#2F6F8F'];
+  var COLORS = ['#4A3A78', '#6750A4', '#8B7FBE', '#B7A6E8'];
 
   function esc(s){
     return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
@@ -134,7 +143,7 @@
   function setStatus(msg, ok){
     var el = document.getElementById('cmp-status');
     el.textContent = msg;
-    el.className = ok === true ? 'cmp-ok' : (ok === false ? 'cmp-err' : 'cmp-note');
+    el.className = ok === false ? 'cmp-status-line cmp-err' : 'cmp-status-line';
   }
 
   function addOptions(){
@@ -194,16 +203,17 @@
     document.getElementById('cmp-result').style.display = '';
     document.getElementById('cmp-upgrade').style.display = 'none';
     document.getElementById('cmp-copy').style.display = '';
-    document.getElementById('cmp-range-pill').textContent = '共同重叠区间：' + d.overlap_start + ' ~ ' + d.overlap_end;
-    document.getElementById('cmp-overlap-info').textContent = d.common_points + ' 个共同交易日';
+    document.getElementById('cmp-range-pill').textContent = d.overlap_start + ' 至 ' + d.overlap_end;
+    document.getElementById('cmp-overlap-info').textContent = '（' + d.common_points + ' 个共同交易日）';
     document.getElementById('cmp-sampled-pill').style.display = d.sampled ? '' : 'none';
 
     var head = '<tr><th>指标</th>';
     for (var i = 0; i < d.jobs.length; i++){
       var j = d.jobs[i];
       head += '<th><a class="cmp-name-link" href="/saas/jobs/' + j.job_id + '" target="_blank" rel="noopener">' + esc(j.strategy_name) + '</a>' +
-        '<span class="cmp-sub">#' + j.job_id + ' · ' + esc(j.date_start) + ' ~ ' + esc(j.date_end) + '</span>' +
-        '<span class="cmp-sub">股票数：' + (j.symbol_count != null ? esc(j.symbol_count) + ' 只' : '全 A 股') + '</span></th>';
+        '<span class="cmp-sub">任务 #' + j.job_id + (j.timeframe === '1m' ? ' · 分钟级(1m)' : '') + '</span>' +
+        '<span class="cmp-sub">' + esc(j.date_start) + ' ~ ' + esc(j.date_end) + '</span>' +
+        '<span class="cmp-sub">' + (j.symbol_count != null ? esc(j.symbol_count) + ' 只股' : '全 A 股') + '</span></th>';
     }
     head += '</tr>';
     document.getElementById('cmp-thead').innerHTML = head;
@@ -260,8 +270,8 @@
       series.push({
         name: d.benchmark.name + '（重叠区间）', type: 'line', showSymbol: false, connectNulls: true,
         data: d.benchmark.points.map(function(v){ return Number((v * 100).toFixed(4)); }),
-        lineStyle: {width: 1.8, type: 'dashed', color: '#8B7FBE'},
-        itemStyle: {color: '#8B7FBE'}
+        lineStyle: {width: 1.8, type: 'dashed', color: '#6F6879'},
+        itemStyle: {color: '#6F6879'}
       });
     }
     if (!chart) chart = echarts.init(document.getElementById('cmp-chart'));

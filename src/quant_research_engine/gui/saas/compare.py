@@ -105,6 +105,7 @@ def build_compare_payload(items: list[dict[str, Any]]) -> dict[str, Any]:
         date_end = summary.get("date_end") or m.get("date_end") or max(mp)
         jobs_out.append({
             "job_id": it["job_id"],
+            "timeframe": summary.get("timeframe") or (ch.get("meta") or {}).get("timeframe") or "1d",
             "strategy_name": it.get("strategy_name") or f"任务 {it['job_id']}",
             "date_start": str(date_start)[:10],
             "date_end": str(date_end)[:10],
