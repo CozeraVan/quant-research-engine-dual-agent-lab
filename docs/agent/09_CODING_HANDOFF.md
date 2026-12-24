@@ -1,5 +1,18 @@
 # Coding Handoff
 
+## 2026-12-24 移除新建策略页额外回测级别与 RC 预估 DIV（已部署公网，未 commit）
+
+用户重申：加功能/页面不得随意修改已存在页面的 UI 或整体布局。已从 `templates/new.html` 精确移除「当前回测级别：日线（1d）」说明横幅卡片、`#rc-quote-box` 本次预计资源消耗卡片及仅服务该卡片的 `scheduleNewRcQuote`/`renderNewRcQuote` 前端脚本（恢复原有 `#run-card` 直接放运行按钮的布局）；后端 `/api/saas/estimate-rc` 与任务页/确认页 RC 展示保留未动。`billing_help.html` 同步改为预估位于「冒烟通过后的全量确认卡」。更新 `tests/test_minute_saas_integration.py` 断言锁死这两个 DIV 不再出现于 `new.html`（分钟入口仍在「更多功能」与 `/saas/minute`）。
+
+## 2026-12-24 风险对照图 Apple HIG 视觉改版（已部署公网待验收，未 commit）
+
+用户反馈双轴交织图感官不佳并要求用 apple-design-skill（本机未安装该技能包，已如实说明并改按 Apple HIG / Apple Stocks 语言执行，参考 make-interfaces-feel-better）。仅改 `templates/market_boards.html`：默认改为 `riskViewMode='stack'` 上下联动双 grid（上层风险指标渐变面积主线、下层上证收盘副图，共享时间轴、`axisPointer.link` 十字竖线联动、`dataZoom` 限定 `xAxisIndex:[0,1]` 同步缩放）；保留「同图双轴」「归一化（首值=100）」次选。UISegmentedControl 风格 `.apple-seg` 分段控件（白底浮起选中块+柔和阴影）与毛玻璃圆角浮层（backdrop-blur、圆点+右对齐 tabular-nums 数值、同浮层汇总两层数值），隐藏轴线/刻度小杠、网格线降为 `rgba(120,120,128,0.12)`，HTML 圆点图例替代默认 legend。
+
+## 2026-12-24 风险走势图叠加上证指数对照（已部署公网待验收，未 commit）
+
+- 用户请求：风险走势图与上证指数同图显示以观察嗅探关系。改动 3 文件（均已部署 ECS）：`gui/market_risk.py`（`series` 新增 `sse_close`，查 `reference.index_daily` 的 `000001.SH` close，按日期字符串键映射，缺收盘日 `None`；区间 `d0/d1` 用 `min/max` 修正倒序数组起止倒置边界；查询异常降级空数组不拖垮主风向标）、`gui/saas/market_boards.py`（`_SERIES_KEYS` 加 `sse_close` 保留进推送快照）、`templates/market_boards.html`（图标题改「风险指标与上证指数对照（近 252 个完整交易日）」并加口径 `?` tip，新增 `#risk-view-seg`「双轴真实刻度 / 归一化对比（首值=100）」切换；`renderRiskChart` 重写双 y 轴/单轴归一两种分支、自定义 tooltip 按各自单位格式化、归一模式同时显示原值与收盘点位；去掉默认蓝色底部滑块杂条改纯滚轮缩放）。
+- 已运行本机 `push_market_boards.py --board market_risk` 推送新快照（`sse_close` 252 点全非空）。公网已部署生效，**未 commit/push**（基线 `31fcd63` 之上本次 3 文件改动待用户验收后提交）。回滚备份 `/tmp/qre-risk-sse-chart-pre-20261224T062929Z` 与 `/tmp/qre-deploy-20261224T062931Z.bak`。
+
 ## 2026-12-24 用户叫停分钟真实上线：改为纯 UI/结构分离与建设页（已部署生效）
 
 - 用户原话核心：暂停分钟级别回测上公网的具体进程，目前只是意图；先做网站 UI 与结构设计让分钟与日线分开易区分，分钟只留建设页面而不真实上线。其他已做的（看板/对比/指标库/下钻/billing-help/unslop）保留继续推进。

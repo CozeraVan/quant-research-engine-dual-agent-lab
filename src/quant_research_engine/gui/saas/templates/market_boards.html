@@ -41,10 +41,17 @@
 .mb-stat:last-child{border-bottom:none}
 .mb-stat-l{color:var(--ink);font-size:15px}
 .mb-stat b{font-size:22px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
-#risk-chart{width:100%;height:420px}
+#risk-chart{width:100%;height:470px}
 #mom-chart{width:100%;height:440px}
+.mb-seg.apple-seg{display:flex;width:fit-content;flex-wrap:wrap;gap:2px;padding:3px;background:var(--tint,#F1EDF8);border-radius:11px;border:none;margin-bottom:10px;max-width:100%}
+.mb-seg.apple-seg button{padding:6px 14px;font-size:14px;font-weight:500;border:none;border-radius:8px;background:transparent;color:var(--ink);box-shadow:none;-webkit-font-smoothing:antialiased;transition:background-color .15s ease,color .15s ease,box-shadow .15s ease}
+.mb-seg.apple-seg button:hover{border:none;color:var(--ink);background:rgba(255,255,255,0.55)}
+.mb-seg.apple-seg button.active{background:#FFFFFF;color:var(--ink);font-weight:600;border:none;box-shadow:0 1px 3px rgba(36,31,46,0.12),0 1px 1px rgba(36,31,46,0.06)}
+.risk-chart-legend{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin:2px 0 6px;font-size:13px;color:var(--ink);font-variant-numeric:tabular-nums}
+.risk-chart-legend span{display:inline-flex;align-items:center;gap:6px}
+.risk-chart-legend i{display:inline-block;width:8px;height:8px;border-radius:50%}
 @media(max-width:960px){.mb-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.mb-kpi:nth-child(3){border-left:none;padding-left:0}.mb-kpi:nth-child(n+3){border-top:1px solid var(--line);padding-top:14px;margin-top:10px}.mb-grid2{grid-template-columns:1fr}}
-@media(max-width:600px){.mb-kpi-v{font-size:26px}.mb-kpi{padding:6px 12px}#risk-chart,#mom-chart{height:340px}.mb-filter{width:100%}.mb-kv{padding:4px 12px 4px 0;border-left:none}}
+@media(max-width:600px){.mb-kpi-v{font-size:26px}.mb-kpi{padding:6px 12px}#risk-chart{height:390px}#mom-chart{height:340px}.mb-filter{width:100%}.mb-kv{padding:4px 12px 4px 0;border-left:none}}
 
 .mb-drill-row{cursor:pointer}
 .mb-drill-row:hover td{background:var(--tint)}
@@ -91,13 +98,19 @@
     </section>
 
     <section class="card">
-      <h2>历史序列走势（近 252 个完整交易日）</h2>
-      <div class="mb-seg" id="risk-series-seg">
+      <h2>风险指标与上证指数对照（近 252 个完整交易日） <button type="button" class="tip-trigger" data-tip="上证指数收盘点位来自 reference.index_daily（000001.SH），按交易日与风险指标日期严格逐一对齐（缺数据的交易日留空不跨日错填）。默认「上下联动对照」将风险指标（上层主图）与上证指数（下层副图）分层排布并共享同一时间轴与十字准星，避免双轴刻度错位造成的视觉干扰；也可切换「同图双轴」或「归一化对比（首值=100）」。支持鼠标滚轮或触控双指缩放查看局部区间；历史对应关系不代表风险指标可预测指数涨跌，不构成投资建议。" aria-label="风险与上证指数对照口径说明">?</button></h2>
+      <div class="mb-seg apple-seg" id="risk-series-seg">
         <button type="button" data-metric="total_score" class="active">综合风险分</button>
         <button type="button" data-metric="median_sigma">波动率中位数</button>
         <button type="button" data-metric="avg_corr">平均相关性</button>
         <button type="button" data-metric="breach_ratio">VaR 突破占比</button>
       </div>
+      <div class="mb-seg apple-seg" id="risk-view-seg">
+        <button type="button" data-rview="stack" class="active">上下联动对照</button>
+        <button type="button" data-rview="dual">同图双轴</button>
+        <button type="button" data-rview="norm">归一化（首值=100）</button>
+      </div>
+      <div class="risk-chart-legend" id="risk-chart-legend"></div>
       <div id="risk-chart"></div>
     </section>
 
@@ -173,6 +186,7 @@
   var riskChart = null;
   var momChart = null;
   var riskMetric = 'total_score';
+  var riskViewMode = 'stack';
   var indSort = 'total_score';
   var indExpanded = false;
   var momView = 'accel';
@@ -229,19 +243,150 @@
     if (!riskData || !window.echarts) return;
     var s = riskData.series || {};
     var key = riskMetric;
-    var isScore = key === 'total_score';
     var mult = (key === 'median_sigma' || key === 'breach_ratio') ? 100 : 1;
-    var vals = (s[key] || []).map(function(v){ return v == null ? null : Number((v * mult).toFixed(4)); });
-    var names = {total_score:'综合风险分', median_sigma:'波动率中位数(%)', avg_corr:'平均相关性', breach_ratio:'VaR突破占比(%)'};
+    var rawMetricVals = (s[key] || []).map(function(v){ return v == null ? null : Number(v); });
+    var dispVals = rawMetricVals.map(function(v){ return v == null ? null : Number((v * mult).toFixed(4)); });
+    var sseArr = (s.sse_close && s.sse_close.length === (s.dates || []).length) ? s.sse_close : (s.dates || []).map(function(){ return null; });
+    var sseCloses = sseArr.map(function(v){ return (v === null || v === undefined) ? null : Number(v); });
+    var names = {total_score:'综合风险分', median_sigma:'波动率中位数', avg_corr:'平均相关性', breach_ratio:'VaR突破占比'};
+    var rname = names[key] || '风险指标';
+    var isScore = key === 'total_score';
+    var isPctMetric = (key === 'median_sigma' || key === 'breach_ratio');
+    function fmtRiskDisp(v){
+      if (v === null || v === undefined) return '—';
+      return isScore ? Number(v).toFixed(1) + ' 分' : (isPctMetric ? Number(v).toFixed(2) + '%' : Number(v).toFixed(3));
+    }
     if (!riskChart) riskChart = echarts.init(document.getElementById('risk-chart'));
+    var fontFamily = '-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Helvetica Neue",sans-serif';
+    var legendBox = document.getElementById('risk-chart-legend');
+    if (legendBox){
+      legendBox.innerHTML = '<span><i style="background:#6750A4"></i>' + esc(rname) + '</span><span><i style="background:#3D3652"></i>上证指数（收盘点位）</span>';
+    }
+    function yFmtRisk(v){
+      return isPctMetric ? Number(v).toFixed(1) + '%' : (isScore ? Number(v).toFixed(0) : Number(v).toFixed(2));
+    }
+    function yFmtSse(v){
+      return Number(v).toLocaleString('en-US', {maximumFractionDigits:0});
+    }
+    function dotHtml(color){
+      return '<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:' + color + ';margin-right:7px;vertical-align:middle"></span>';
+    }
+    function tipRow(color, label, valueHtml){
+      return '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:22px;margin-top:5px;font-variant-numeric:tabular-nums"><span style="color:#3D3652">' + dotHtml(color) + esc(label) + '</span><span style="font-weight:600;color:#1D1D1F">' + valueHtml + '</span></div>';
+    }
+    var tooltipBase = {
+      trigger:'axis',
+      backgroundColor:'rgba(255,255,255,0.94)',
+      borderColor:'rgba(0,0,0,0.06)',
+      borderWidth:1,
+      padding:[10,13],
+      textStyle:{color:'#1D1D1F', fontSize:13, fontFamily:fontFamily},
+      extraCssText:'backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:0 10px 30px rgba(29,29,31,0.12);border-radius:12px;',
+      axisPointer:{type:'line', snap:true, lineStyle:{color:'rgba(60,54,82,0.28)', width:1, type:'dashed'}},
+      confine:true
+    };
+    var axisCommon = {
+      type:'category',
+      data:s.dates || [],
+      boundaryGap:false,
+      axisLine:{show:false},
+      axisTick:{show:false},
+      axisLabel:{color:'#8E8E93', fontSize:11, fontFamily:fontFamily, hideOverlap:true},
+      splitLine:{show:false}
+    };
+    var purpleArea = new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+      {offset:0, color:'rgba(103,80,164,0.26)'},
+      {offset:1, color:'rgba(103,80,164,0.01)'}
+    ]);
+
+    if (riskViewMode === 'stack'){
+      var xTop = Object.assign({}, axisCommon, {gridIndex:0, axisLabel:{show:false}});
+      var xBottom = Object.assign({}, axisCommon, {gridIndex:1});
+      tooltipBase.formatter = function(params){
+        if (!params || !params.length) return '';
+        var idx = params[0].dataIndex;
+        var head = '<div style="font-size:12px;font-weight:600;color:#6E6A75;font-variant-numeric:tabular-nums">' + esc((s.dates || [])[idx]) + '</div>';
+        return head + tipRow('#6750A4', rname, esc(fmtRiskDisp(dispVals[idx]))) + tipRow('#3D3652', '上证指数', (sseCloses[idx] != null ? sseCloses[idx].toFixed(2) + ' 点' : '—'));
+      };
+      riskChart.setOption({
+        animation: false,
+        textStyle:{fontFamily:fontFamily},
+        axisPointer:{link:[{xAxisIndex:'all'}]},
+        tooltip: tooltipBase,
+        title: [
+          {text:rname, left:60, top:0, textStyle:{fontSize:12, fontWeight:600, color:'#6750A4', fontFamily:fontFamily}},
+          {text:'上证指数（收盘点位）', left:60, top:'66.5%', textStyle:{fontSize:12, fontWeight:600, color:'#6E6A75', fontFamily:fontFamily}}
+        ],
+        grid: [
+          {left:58, right:26, top:28, height:'54%'},
+          {left:58, right:26, top:'73%', bottom:30}
+        ],
+        xAxis: [xTop, xBottom],
+        yAxis: [
+          {type:'value', gridIndex:0, scale:true, splitNumber:3, position:'left', axisLine:{show:false}, axisTick:{show:false}, axisLabel:{color:'#8E8E93', fontSize:11, fontFamily:fontFamily, formatter:yFmtRisk}, splitLine:{lineStyle:{color:'rgba(120,120,128,0.12)'}}},
+          {type:'value', gridIndex:1, scale:true, splitNumber:2, position:'left', axisLine:{show:false}, axisTick:{show:false}, axisLabel:{color:'#8E8E93', fontSize:11, fontFamily:fontFamily, formatter:yFmtSse}, splitLine:{lineStyle:{color:'rgba(120,120,128,0.12)'}}}
+        ],
+        dataZoom: [{type:'inside', xAxisIndex:[0,1]}],
+        series: [
+          {name:rname, type:'line', xAxisIndex:0, yAxisIndex:0, smooth:0.2, showSymbol:false, symbol:'circle', symbolSize:8, connectNulls:true, data:dispVals, lineStyle:{width:2.4, color:'#6750A4'}, itemStyle:{color:'#FFFFFF', borderColor:'#6750A4', borderWidth:2.5}, emphasis:{focus:'none', itemStyle:{color:'#FFFFFF', borderColor:'#6750A4', borderWidth:2.5}}, areaStyle:{color:purpleArea}},
+          {name:'上证指数', type:'line', xAxisIndex:1, yAxisIndex:1, smooth:0.2, showSymbol:false, symbol:'circle', symbolSize:7, connectNulls:true, data:sseCloses, lineStyle:{width:1.8, color:'#3D3652'}, itemStyle:{color:'#FFFFFF', borderColor:'#3D3652', borderWidth:2}, emphasis:{focus:'none', itemStyle:{color:'#FFFFFF', borderColor:'#3D3652', borderWidth:2}}}
+        ]
+      }, true);
+      return;
+    }
+
+    if (riskViewMode === 'norm'){
+      legendBox.innerHTML = '<span><i style="background:#6750A4"></i>' + esc(rname) + '</span><span><i style="background:#3D3652"></i>上证指数（首有效交易日 = 100）</span>';
+      var m0 = null, b0 = null;
+      for (var i = 0; i < dispVals.length; i++){ if (dispVals[i] !== null && dispVals[i] !== 0){ m0 = dispVals[i]; break; } }
+      for (var j = 0; j < sseCloses.length; j++){ if (sseCloses[j] !== null && sseCloses[j] !== 0){ b0 = sseCloses[j]; break; } }
+      var mNorm = dispVals.map(function(v){ return (m0 && v !== null) ? Number((v / m0 * 100).toFixed(3)) : null; });
+      var bNorm = sseCloses.map(function(v){ return (b0 && v !== null) ? Number((v / b0 * 100).toFixed(3)) : null; });
+      tooltipBase.formatter = function(params){
+        if (!params || !params.length) return '';
+        var idx = params[0].dataIndex;
+        var head = '<div style="font-size:12px;font-weight:600;color:#6E6A75;font-variant-numeric:tabular-nums">' + esc((s.dates || [])[idx]) + '</div>';
+        var mTxt = (mNorm[idx] != null ? Number(mNorm[idx]).toFixed(2) : '—') + (dispVals[idx] != null ? '<span style="color:#6E6A75;font-weight:400">（原值 ' + esc(fmtRiskDisp(dispVals[idx])) + '）</span>' : '');
+        var bTxt = (bNorm[idx] != null ? Number(bNorm[idx]).toFixed(2) : '—') + (sseCloses[idx] != null ? '<span style="color:#6E6A75;font-weight:400">（收盘 ' + sseCloses[idx].toFixed(2) + ' 点）</span>' : '');
+        return head + tipRow('#6750A4', rname, mTxt) + tipRow('#3D3652', '上证指数', bTxt);
+      };
+      riskChart.setOption({
+        animation: false,
+        textStyle:{fontFamily:fontFamily},
+        tooltip: tooltipBase,
+        grid: {left: 58, right: 26, top: 22, bottom: 34},
+        xAxis: Object.assign({}, axisCommon),
+        yAxis: {type:'value', scale:true, splitNumber:4, axisLine:{show:false}, axisTick:{show:false}, axisLabel:{color:'#8E8E93', fontSize:11, fontFamily:fontFamily, formatter:function(v){ return Number(v).toFixed(0); }}, splitLine:{lineStyle:{color:'rgba(120,120,128,0.12)'}}},
+        dataZoom: [{type:'inside'}],
+        series: [
+          {name:rname, type:'line', smooth:0.2, showSymbol:false, symbol:'circle', symbolSize:8, connectNulls:true, data:mNorm, lineStyle:{width:2.4, color:'#6750A4'}, itemStyle:{color:'#FFFFFF', borderColor:'#6750A4', borderWidth:2.5}, areaStyle:{color:purpleArea}},
+          {name:'上证指数', type:'line', smooth:0.2, showSymbol:false, symbol:'circle', symbolSize:7, connectNulls:true, data:bNorm, lineStyle:{width:2.0, color:'#3D3652'}, itemStyle:{color:'#FFFFFF', borderColor:'#3D3652', borderWidth:2}}
+        ]
+      }, true);
+      return;
+    }
+
+    tooltipBase.formatter = function(params){
+      if (!params || !params.length) return '';
+      var idx = params[0].dataIndex;
+      var head = '<div style="font-size:12px;font-weight:600;color:#6E6A75;font-variant-numeric:tabular-nums">' + esc((s.dates || [])[idx]) + '</div>';
+      return head + tipRow('#6750A4', rname, esc(fmtRiskDisp(dispVals[idx]))) + tipRow('#3D3652', '上证指数', (sseCloses[idx] != null ? sseCloses[idx].toFixed(2) + ' 点' : '—'));
+    };
     riskChart.setOption({
       animation: false,
-      tooltip: {trigger:'axis', valueFormatter:function(v){ return v == null ? '—' : (isScore ? Number(v).toFixed(1) : Number(v).toFixed(3)); }},
-      grid: {left: 52, right: 24, top: 30, bottom: 58},
-      xAxis: {type:'category', data:s.dates || [], axisLabel:{color:'#6F6879'}},
-      yAxis: {type:'value', name:names[key], scale:!isScore, min:isScore?0:undefined, max:isScore?100:undefined, axisLabel:{color:'#6F6879'}, splitLine:{lineStyle:{color:'#E4DFEE'}}},
+      textStyle:{fontFamily:fontFamily},
+      tooltip: tooltipBase,
+      grid: {left: 58, right: 64, top: 22, bottom: 34},
+      xAxis: Object.assign({}, axisCommon),
+      yAxis: [
+        {type:'value', position:'left', scale:true, splitNumber:4, axisLine:{show:false}, axisTick:{show:false}, axisLabel:{color:'#8E8E93', fontSize:11, fontFamily:fontFamily, formatter:yFmtRisk}, splitLine:{lineStyle:{color:'rgba(120,120,128,0.12)'}}},
+        {type:'value', position:'right', scale:true, splitNumber:4, axisLine:{show:false}, axisTick:{show:false}, axisLabel:{color:'#8E8E93', fontSize:11, fontFamily:fontFamily, formatter:yFmtSse}, splitLine:{show:false}}
+      ],
       dataZoom: [{type:'inside'}],
-      series: [{name:names[key], type:'line', showSymbol:false, data:vals, lineStyle:{width:2.2, color:'#6750A4'}, itemStyle:{color:'#6750A4'}, areaStyle:{color:'rgba(103,80,164,0.12)'}}]
+      series: [
+        {name:rname, type:'line', yAxisIndex:0, smooth:0.2, showSymbol:false, symbol:'circle', symbolSize:8, connectNulls:true, data:dispVals, lineStyle:{width:2.4, color:'#6750A4'}, itemStyle:{color:'#FFFFFF', borderColor:'#6750A4', borderWidth:2.5}, areaStyle:{color:purpleArea}},
+        {name:'上证指数', type:'line', yAxisIndex:1, smooth:0.2, showSymbol:false, symbol:'circle', symbolSize:7, connectNulls:true, data:sseCloses, lineStyle:{width:2.0, color:'#3D3652'}, itemStyle:{color:'#FFFFFF', borderColor:'#3D3652', borderWidth:2}}
+      ]
     }, true);
   }
 
@@ -382,6 +527,13 @@
     b.addEventListener('click', function(){
       riskMetric = b.dataset.metric;
       document.querySelectorAll('#risk-series-seg button').forEach(function(x){ x.className = x === b ? 'active' : ''; });
+      renderRiskChart();
+    });
+  });
+  document.querySelectorAll('#risk-view-seg button').forEach(function(b){
+    b.addEventListener('click', function(){
+      riskViewMode = b.dataset.rview || 'stack';
+      document.querySelectorAll('#risk-view-seg button').forEach(function(x){ x.className = x === b ? 'active' : ''; });
       renderRiskChart();
     });
   });

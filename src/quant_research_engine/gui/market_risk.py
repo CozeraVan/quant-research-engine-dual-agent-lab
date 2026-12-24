@@ -85,6 +85,17 @@ def market_risk_overview(db_url: str | None = None) -> dict[str, Any]:
                     ),
                     {"d": latest},
                 ).fetchall()
+                sse_rows = []
+                try:
+                    sse_rows = conn.execute(
+                        text(
+                            "SELECT trade_date, close FROM reference.index_daily "
+                            "WHERE ts_code = :code AND trade_date BETWEEN :d0 AND :d1 AND close IS NOT NULL"
+                        ),
+                        {"code": "000001.SH", "d0": min(r[0] for r in market_rows), "d1": max(r[0] for r in market_rows)},
+                    ).fetchall()
+                except Exception:
+                    sse_rows = []  # 基准指数查询失败仅不画对照线，风向标主数据照常返回
         except Exception as exc:
             return {"ok": False, "error": f"market_risk.daily 查询失败（{exc}）"}
         finally:
@@ -99,7 +110,11 @@ def market_risk_overview(db_url: str | None = None) -> dict[str, Any]:
             "avg_corr": [_num((r[2] or {}).get("avg_pairwise_corr_equal_weight")) for r in market_rows],
             "breach_ratio": [_num((r[2] or {}).get("var_breach_ratio")) for r in market_rows],
             "alert": [((r[4] or {}).get("alert")) for r in market_rows],
+            # 按 trade_date 字符串键精确逐日对齐：缺失交易日为 None，绝不按下标错位填充
+            "sse_close": [None] * len(market_rows),
         }
+        _sse_map = {str(sr[0])[:10]: float(sr[1]) for sr in sse_rows if sr[1] is not None}
+        series["sse_close"] = [_sse_map.get(str(r[0])[:10]) for r in market_rows]
         latest_market = market_rows[-1]
         alert_detail = latest_market[4] or {}
         market = _row_to_board("market", latest_market[1], latest_market[2], latest_market[3], latest_market[4])

@@ -1,5 +1,19 @@
 # Review Report
 
+## 2026-12-24 首页多余 DIV 清理核验
+
+`test_minute_saas_integration.py`/`test_rc_quote_and_nav_a2.py`/`test_template_inline_js_syntax.py`/`test_saas_copy_declutter.py`/`test_prelaunch_round1_c.py` 61 passed / 15 skipped，`test_billing_help_page.py` 3 passed。已通过 `deploy-ecs.sh` 部署 `new.html` 与 `billing_help.html`（回滚备份 `/tmp/qre-deploy-20261224T080527Z.bak`），两文件与 ECS SHA256 一致；公网 Chromium（走代理）实测 `/saas/new` HTTP 200，`rc-quote-box=False`、页面无「当前回测级别」文案、`运行回测` 按钮正常、横向溢出 0、`pageerrors=[]`，截图确认恢复原三入口纯净布局。
+
+## 2026-12-24 风险对照图 Apple HIG 改版自审
+
+测试：`test_barometer_readiness.py`/`test_saas_compare_and_boards.py`/`test_gui_market_risk.py`/`test_template_inline_js_syntax.py`/`test_no_silent_failure_patterns.py`/`test_saas_copy_declutter.py`/`test_board_drilldown_and_indicators.py` 共 103 passed / 15 skipped；Jinja 编译通过、无 `{#` 陷阱。本地 Chromium（1360/375）验证 stack 模式 `grid/xAxis/yAxis` 均=2、鼠标悬停十字线上下贯穿且单一浮层显示「综合风险分 71.0 分 / 上证指数 3959.34 点」、dual/norm/指标切换无报错、移动端横溢=0、`pageerrors=[]`。部署：`deploy/saas/deploy-ecs.sh` 部署 `market_boards.html`（额外手动备份 `/tmp/qre-apple-chart-pre-20261224150400`，脚本备份 `/tmp/qre-deploy-20261224T070401Z.bak`），本地与 ECS SHA256 均为 `cc31b727…05b9af`，公网 HTTP 200，带本地代理的真实 Chromium 打 `https://aguhuice.com/saas/market-boards` 验证默认 `stack`、双 grid、0 报错。
+
+## 2026-12-24 风险与上证指数同图自审
+
+- **Review Status**：PASS（已部署公网并用真实公网浏览器验收；未 commit/push，待用户看图验收后授权提交）。
+- **测试与抓出的真 bug**：新增单测验证日期键对齐（中间缺一天必须 `[c1, None, c3]` 不错位）、基准 SQL `d0<=d1` 断言、压缩保留 `sse_close`；首轮真实库返回 252 全 None，查明是 SQL DESC 数组直接取首末当 `BETWEEN` 起止导致倒置空区间，改 `min/max` 后真实库 **252/252 非空**。相关测试批次 **97 passed / 15 skipped**。
+- **本地与公网真机 Chromium 验证**：本地双轴 option 两条序列各 252 非空、`yAxisCount=2`，tooltip 实测文本如「2026-06-12 综合风险分：58.0 分 / 上证指数：4031.51 点」；归一模式 `yAxisCount=1`、tooltip 同时给出归一值和原值/点位（如「164.71（原值 60.0 分）」「99.87（收盘 3995.00 点）」）；切「平均相关性」后风险序列名随之切换且指数保留；本地与公网移动 375 宽度均无横溢、0 pageerror。公网 API `sse_close` 252/252 非空，3 文件本地与 ECS SHA256 全等。公网真机（`https://aguhuice.com/saas/market-boards`）实拍图表两条序列均 252 非空、双 y 轴、HTTP 200、0 pageerror（截图 `.tmp/boards-compare-ux/prod_risk_sse_chart.png` 已人工看图确认干净无杂条）。
+
 ## 2026-12-24 分钟撤下真实上线（改建设页）自审
 
 - **Review Status**：PASS（真实分钟执行链路已在接口与 Worker 双层关闭并在公网实测拦截；UI 结构分离与建设页已部署公网并浏览器验收；未 commit/push，连同其他未提交成果待用户统一确认）。

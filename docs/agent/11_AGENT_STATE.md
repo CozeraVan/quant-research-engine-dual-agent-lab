@@ -1,5 +1,15 @@
 # Agent State
 
+## 2026-12-24 当前小增量：风险对照图 Apple HIG 上下联动改版（已上线待验收未 commit）
+
+- 状态：`market_boards.html` 风险图默认 `riskViewMode='stack'`（2 grid 共享 X 轴 + `axisPointer.link` + `dataZoom xAxisIndex:[0,1]`），分段控件 `.apple-seg`，毛玻璃浮层汇总两值；保留 dual/norm。
+- 基线：git HEAD `31fcd63`（本轮及上一轮风险叠加上证均未 commit）；分钟真实回测保持 403 硬关闭。
+- 证据：103 passed / 15 skipped；ECS 备份 `/tmp/qre-apple-chart-pre-20261224150400` 与 `/tmp/qre-deploy-20261224T070401Z.bak`；SHA256 `cc31b727864deabe26edd048fe8d223896d8ddaed2403c84cebc0211ec05b9af`；截图 `.tmp/boards-compare-ux/apple_public_live.png`。
+
+## 2026-12-24 当前小增量：风险走势图叠加上证指数同图对照（已上线待验收未 commit）
+
+- 用户要求市场看板风险走势与上证指数同图显示体现嗅探。已完成：本地 `market_risk.py` 增取 `000001.SH` 收盘按日期键对齐（修正了 DESC 起止倒置坑，252/252 非空），推送快照带 `sse_close`，前端支持「双轴真实刻度（紫风险/深墨上证）」与「归一化首值=100（tooltip 同显原值与点位）」切换及滚轮缩放。已部署 ECS 并推送快照，公网真机浏览器实测 2 序列各 252 非空、0 pageerror。当前 git HEAD 为 `31fcd63`，本次 3 文件改动未 commit，等用户看图验收后再提交。
+
 ## 2026-12-24 最高优先状态：分钟回测不真实上线，仅做 UI 分离与建设页（已生效，累计未 commit）
 
 - **用户最新拍板（覆盖此前一切分钟上线记录）**：暂停分钟回测上公网的具体进程，当前只是意图；现阶段**只做网站 UI 与结构设计，让分钟和日线分开易区分，分钟先留建设页面而不真实上线**（数据源、撮合鲁棒性等以后再解决）。其他已做功能（看板、对比、指标库、板块下钻、RC 付费说明页、全站 unslop）保留。
@@ -72,6 +82,7 @@ This file is the source of truth for single-agent workflow recovery.
 2. **新 UI 禁止灰色小字备注**：任何新页面/UI 改动不得新增 `.opt`、muted/faint 辅助段落或灰色小字行内说明；必要解释统一使用 `tip-trigger` + `data-tip` + `LabUI.helpTips`。详见 R-UI-001。
 3. **完整 TodoList 不得被阶段短清单覆盖**：只允许更新单项状态或调整优先级，挂起项保留。
 4. **权限改动必须同步 9090**：权限/配额/限流变更在 commit/push 前必须完成管理台可视化，展示真实生效值及必要计数；展示与执行共用权威策略来源。详见 `02_LOCKED_REQUIREMENTS.md` R-ADMIN-001。
+5. **新功能严禁擅改既有页面 UI 与整体布局（R-UI-002，2026-12-24 用户重申）**：加功能/页面时不得往已有页面随意插入新的卡片、横幅或区块，不得改动既有页面结构/视觉；新能力优先做独立页面或放入既有入口（如「更多功能」导航）。用户已明确要求删除首页（新建策略页）「当前回测级别」横幅与「本次预计资源消耗」卡片，并用断言锁定不再加回。
 
 > **TodoList 权威（2026-11-02 重申）**：唯一权威是 `14_LAUNCH_ROADMAP.md` §11.8，且必须**连 F 节一起读**。
 > A–E 是公测阶段主线（P0–P2 + 挂起 + D-21 + 第四入口），**F 节「扩展 backlog」**是 2026-11-02 汇总的

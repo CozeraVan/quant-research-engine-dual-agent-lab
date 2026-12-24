@@ -123,3 +123,36 @@ def test_market_risk_overview_falls_back_to_last_complete_date(monkeypatch):
     assert out["partial_latest_ignored"] is True
     assert out["market"]["total_score"] == 63.0
     assert out["series"]["dates"] == ["2026-12-22"]
+
+
+def test_market_risk_sse_close_aligned_by_date_not_position(monkeypatch):
+    # 3 个有效风险日，但基准指数只提供第 1、3 天收盘（第 2 天缺失）：必须 [c1, None, c3] 而非错位
+    dates = [dt.date(2026, 12, 21), dt.date(2026, 12, 22), dt.date(2026, 12, 23)]
+    mrows = [(d, 5575, {"median_sigma": 0.03}, {"total_score": 60.0 + i}, {"alert": "green"})
+             for i, d in enumerate(dates)]
+    sse_rows = [(dt.date(2026, 12, 21), 3900.5), (dt.date(2026, 12, 23), 3925.25)]
+
+    class C:
+        def execute(self, clause, params=None):
+            q = str(clause)
+            if "reference.index_daily" in q:
+                assert params["d0"] <= params["d1"], f"起止日期倒置: {params}"
+                return _FakeResult(sse_rows)
+            if "WHERE scope = 'market' AND n_stocks IS NOT NULL" in q and "max(trade_date)" in q:
+                return _FakeResult(dates[-1])
+            if "SELECT max(trade_date)" in q:
+                return _FakeResult(dates[-1])
+            if "scope <> 'market'" in q:
+                return _FakeResult([])
+            return _FakeResult(list(reversed(mrows)))  # SQL DESC 顺序
+
+    store = type("S", (), {
+        "market_engine": type("E", (), {"begin": lambda self: _FakeBegin(C())})(),
+        "close": lambda self: None,
+    })()
+    monkeypatch.setattr(mr, "_store", lambda url: store)
+    monkeypatch.setattr(mr, "_cached", lambda key, fn: fn())
+    out = mr.market_risk_overview("postgresql://fake")
+    assert out["ok"] is True
+    assert out["series"]["sse_close"] == [3900.5, None, 3925.25]
+    assert len(out["series"]["sse_close"]) == len(out["series"]["dates"]) == 3

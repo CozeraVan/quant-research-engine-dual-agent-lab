@@ -1,5 +1,19 @@
 # Task Handoff
 
+## 2026-12-24 首页回测级别横幅与资源消耗预估卡已删（已上线未 commit）
+
+按用户要求移除 `/saas/new` 上额外加的「当前回测级别」卡片和「本次预计资源消耗」DIV（含专属前端轮询脚本），首页恢复原布局；分钟专区入口仍保留在顶栏「更多功能」与 `/saas/minute` 建设页。已写入 Standing Rules 第 5 条（R-UI-002）：新功能不得擅改既有页面 UI 或整体布局。公网已生效待用户验收，未 commit/push。
+
+## 2026-12-24 风险对照图 Apple 风格优化（已上线待验收未 commit）
+
+风险风向标第 2 张卡片默认由「双轴同图两线交织」改为 Apple Stocks 式上下联动双图层（主图风险渐变面积 + 副图上证收盘、十字线与滚轮缩放同步、统一毛玻璃浮层同显两值），并提供同图双轴/归一化切换与 iOS 风格分段按钮。公网已生效，未 commit/push；待用户刷新验收后连同前序 `sse_close` 改动一并显式提交。
+
+## 2026-12-24 风险走势图与上证指数同图上线（待验收未 commit）
+
+- 入口：市场看板 `/saas/market-boards` → 大盘风险风向标 →「风险指标与上证指数对照」。紫色粗线为所选风险指标（综合风险分/波动率/平均相关性/突破占比 4 按钮切换），深墨细线为上证指数收盘；支持「双轴真实刻度」与「归一化对比（首值=100）」切换，鼠标滚轮/双指缩放看局部区间，悬停显示同交易日的两者数值。
+- 数据：`reference.index_daily` 的 000001.SH 收盘已并入风险快照 `series.sse_close` 并按日期键对齐；本机每日 barometer 计算完推送的 `--board market_risk` 已包含 `sse_close`，未来每日自动同步无需额外调度。
+- 回滚：ECS `/tmp/qre-risk-sse-chart-pre-20261224T062929Z` 3 文件恢复 + 脚本备份 `/tmp/qre-deploy-20261224T062931Z.bak` 重启 `qre-saas`（恢复快照脚本若需回退字段可用旧 `market_boards.py` 重推一次）。未 commit/push，待验收。
+
 ## 2026-12-24 重要变更：分钟回测已撤下真实执行，仅保留建设页 `/saas/minute`（运维必看）
 
 - **当前真实线上状态**：公网只开放日线回测。任何 `POST /api/saas/jobs` 带 `timeframe='1m'` 的请求（含冒烟）都会立即返回 **403 `minute_under_construction`**，不写入 jobs、不占配额；`tick` 返回 400 `timeframe_not_open`。本机 `qre-saas-worker.service` 运行的 `worker/runner.py` 已恢复无分钟分支的原日线代码。

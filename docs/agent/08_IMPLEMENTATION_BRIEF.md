@@ -1,5 +1,9 @@
 # Implementation Brief
 
+## 2026-12-24 风险风向标走势叠加上证指数对照图
+
+用户要求把市场看板风险走势图与上证指数放在同一张图里体现风险对大盘的嗅探。在本地 `market_risk_overview` 增查 `reference.index_daily` 的 `000001.SH` 收盘，以 `trade_date` 字符串键与风险有效日期序列逐一对齐（缺失留 `None` 不错位），随 `compact_market_risk_overview` 的 `sse_close` 推入快照；公网 `market_boards.html` 风险图改为「双轴真实刻度（左风险紫线/右上证深墨线）」与「归一化对比（首值=100，tooltip 同显归一值与原值/收盘点位）」一键切换，保留 4 个风险指标切换并注明双轴非因果提示与滚轮缩放。按 R-DEPLOY-001 部署验证后待验收提交。
+
 ## 2026-12-24 分钟级（1m）回测内测入公网 + 全站/新页 unslop
 
 > 合同：`change_requests/CR-2026-12-24_minute_backtest_phase1_and_global_unslop.md`。用户授权推进分钟回测上公网并要求与日线/未来逐笔显著区分、全站 unslop；绝不以日线结果冒充分钟结果，绝不因后复权价格尺度扭曲手数佣金。

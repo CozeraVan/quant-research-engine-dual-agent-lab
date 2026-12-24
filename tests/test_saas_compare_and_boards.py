@@ -146,7 +146,8 @@ def test_compact_market_risk_trims_industries_and_keeps_series():
                    "breach_ratio": 0.004, "n_stocks": 5575, "warmup": False, "alert": "green"},
         "series": {"dates": ["2026-12-22", "2026-12-23"], "total_score": [63.3, 70.1234567],
                    "median_sigma": [0.031, 0.03], "dispersion": [0.02, 0.02], "avg_corr": [0.38, 0.39],
-                   "breach_ratio": [0.002, 0.004], "alert": ["green", "green"]},
+                   "breach_ratio": [0.002, 0.004], "alert": ["green", "green"],
+                   "sse_close": [3800.25, None]},
         "industries": [{"name": "半导体", "total_score": 80.0, "n_stocks": 120, "median_sigma": 0.04,
                         "dispersion": 0.03, "avg_corr": 0.5, "breach_ratio": 0.01, "alert": "amber", "extra": 1}],
     }
@@ -154,6 +155,7 @@ def test_compact_market_risk_trims_industries_and_keeps_series():
     assert out["latest_date"] == "2026-12-23"
     assert out["market"]["total_score"] == 70.123457
     assert out["series"]["total_score"] == [63.3, 70.1234567]  # series 原值保留
+    assert out["series"]["sse_close"] == [3800.25, None]  # 指数收盘对齐且 None 保留
     assert "extra" not in out["industries"][0] and out["industries"][0]["name"] == "半导体"
 
 

@@ -97,7 +97,8 @@ def test_minute_roadmap_page_and_pure_daily_new_structure():
     new_html = (tpl_dir / "new.html").read_text(encoding="utf-8")
     # 新建策略页不再提供可切换的分钟提交按钮或 timeframe 参数组装
     assert 'id="tf-btn-1m"' not in new_html and "setTimeframeMode" not in new_html and "qreTfMode" not in new_html
-    assert 'href="/saas/minute"' in new_html and "当前回测级别：日线（1d）" in new_html
+    # 用户要求首页/新建页不加额外说明或资源预估 DIV，保持原有布局纯净（分钟入口只在「更多功能」导航与独立建设页）
+    assert "当前回测级别" not in new_html and 'id="rc-quote-box"' not in new_html and "scheduleNewRcQuote" not in new_html
 
     base_html = (tpl_dir / "base.html").read_text(encoding="utf-8")
     assert 'href="/saas/minute"' in base_html  # 更多功能下拉独立专区入口

@@ -24,7 +24,7 @@ _POOL_KEYS = (
     "vwap_ret_20", "vol_chg_20", "speed_rank", "short_rank", "acceleration", "post_5",
 )
 _SUMMARY_KEYS = ("post_key", "top_n", "n_top", "top_mean", "top_median", "top_win_rate", "all_mean", "n_all")
-_SERIES_KEYS = ("dates", "total_score", "median_sigma", "dispersion", "avg_corr", "breach_ratio", "alert")
+_SERIES_KEYS = ("dates", "total_score", "median_sigma", "dispersion", "avg_corr", "breach_ratio", "alert", "sse_close")
 
 
 def _r6(v: Any) -> Any:
